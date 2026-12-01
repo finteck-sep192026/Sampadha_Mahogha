@@ -256,7 +256,9 @@ function quickBasketLines(text) {
   String(text)
     .toUpperCase()
     .replace(/[−–—]/g, '-')
-    .replace(/(\d),(?=\d{3}\b)/g, '$1')
+    // A thousands comma (24,000C or @1,250) has one or two digits before it. "@120,125" is two
+    // prices, not 120125: its comma becomes a space below and the leg is refused as unreadable.
+    .replace(/(?<!\d)(\d{1,2}),(?=\d{3}(?!\d))/g, '$1')
     .replace(/₹/g, '')
     .replace(/\b(?:TGT|TARGET)\b/g, 'T')
     .replace(/\bSTOP ?-? ?LOSS\b/g, 'SL')
