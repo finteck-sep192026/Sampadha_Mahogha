@@ -426,7 +426,7 @@
       ['admin', 'sales', 'client'].includes(role) ? ok(q('subscriptions')) : [],
       ['admin', 'client'].includes(role) ? ok(q('payments', (x) => x.order('invoice_no'))) : [],
       role === 'admin'
-        ? ok(q('audit_log', (x) => x.order('at', { ascending: false }).limit(100)))
+        ? ok(q('audit_log', (x) => x.order('at', { ascending: false }).limit(1000)))
         : [],
       ok(q('research_reports', (x) => x.order('created_at', { ascending: false }))),
       ok(q('research_legs')),
