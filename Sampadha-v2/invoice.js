@@ -30,7 +30,7 @@ function invoiceWords(amount) {
     },
     paise = Math.round(Number(amount) * 100),
     text =
-      whole(Math.floor(paise / 100)) + ' rupees' + (paise % 100 ? ' and ' + below100(paise % 100) + (paise % 100 === 1 ? ' paisa' : ' paise') : '') + ' only';
+      whole(Math.floor(paise / 100)) + (paise >= 100 && paise < 200 ? ' rupee' : ' rupees') + (paise % 100 ? ' and ' + below100(paise % 100) + (paise % 100 === 1 ? ' paisa' : ' paise') : '') + ' only';
   return text[0].toUpperCase() + text.slice(1);
 }
 
