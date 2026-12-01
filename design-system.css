@@ -2019,6 +2019,10 @@ dialog.send-summary::backdrop {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.report-approval {
+  display: block;
+  margin-top: 4px;
+}
 .track-gain {
   color: var(--green, #1c7c4a);
   font-weight: 600;
