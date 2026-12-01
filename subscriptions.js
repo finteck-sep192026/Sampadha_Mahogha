@@ -25,6 +25,8 @@ const subsFyStart = () => {
   const [y, m] = subsToday().split('-').map(Number);
   return `${m < 4 ? y - 1 : y}-04-01`;
 };
+// The firm charges GST only once its GSTIN is in config.js (it is not registered today).
+const subsGst = () => Boolean(window.SAMPADHA_CONFIG.firm?.gstin);
 const SUBS_MODES = ['UPI', 'Bank transfer', 'Cheque', 'Card', 'Cash', 'Other'];
 let subsOpen = null; // { login, form: 'renew' | 'end' | 'cancel' }
 
@@ -51,7 +53,7 @@ function subsForm(s, person) {
     return `<form class="subs-form" data-subs-form="renew" data-login="${esc(login)}" data-from="${from}" data-annual="${plan ? Number(plan.price_annual) : ''}">${head(
       `Renew ${esc(person.full_name)} (${esc(login)})`,
       'Record the payment received. The subscription is extended by one billing period and the client is told by email.',
-    )}<div class="form-grid three"><label class="field">Billing period *<select name="billing">${['Quarterly', 'Annual'].map((b) => `<option${b === s.billing ? ' selected' : ''}>${b}</option>`).join('')}</select></label><label class="field">Amount received, including GST (₹) *<input name="amount" type="number" min="0" step="0.01" required value="${price(s.billing)}"><small>Enter 0 for a complimentary period: no invoice is made.</small></label><label class="field">GST rate (%) *<input name="gstRate" type="number" min="0" max="28" step="0.01" required value="18"></label><label class="field">Received on *<input name="paidOn" type="date" required max="${subsToday()}" value="${subsToday()}"></label><label class="field">Received by *<select name="mode">${SUBS_MODES.map((m) => `<option>${m}</option>`).join('')}</select></label><label class="field">Payment reference<input name="reference" maxlength="80" placeholder="UTR, cheque number"></label></div><div class="notice subs-summary" data-subs-summary></div>${foot('Renew subscription')}</form>`;
+    )}<div class="form-grid three"><label class="field">Billing period *<select name="billing">${['Quarterly', 'Annual'].map((b) => `<option${b === s.billing ? ' selected' : ''}>${b}</option>`).join('')}</select></label><label class="field">${subsGst() ? 'Amount received, including GST (₹)' : 'Amount received (₹)'} *<input name="amount" type="number" min="0" step="0.01" required value="${price(s.billing)}"><small>Enter 0 for a complimentary period: no invoice is made.</small></label>${subsGst() ? '<label class="field">GST rate (%) *<input name="gstRate" type="number" min="0" max="28" step="0.01" required value="18"></label>' : '<input name="gstRate" type="hidden" value="0">'}<label class="field">Received on *<input name="paidOn" type="date" required max="${subsToday()}" value="${subsToday()}"></label><label class="field">Received by *<select name="mode">${SUBS_MODES.map((m) => `<option>${m}</option>`).join('')}</select></label><label class="field">Payment reference<input name="reference" maxlength="80" placeholder="UTR, cheque number"></label></div><div class="notice subs-summary" data-subs-summary></div>${foot('Renew subscription')}</form>`;
   }
   if (subsOpen.form === 'end')
     return `<form class="subs-form" data-subs-form="end" data-login="${esc(login)}">${head(
@@ -105,7 +107,9 @@ function subsSummary(form) {
   form.querySelector('[data-subs-summary]').textContent =
     `New period: ${Api.fmt.dateOnly(form.dataset.from)} to ${Api.fmt.dateOnly(to)}. ` +
     (amount > 0
-      ? `Invoice for ${Api.fmt.rupee(amount, 2)}: ${Api.fmt.rupee(taxable, 2)} plus GST ${Api.fmt.rupee(amount - taxable, 2)} at ${rate}%.`
+      ? rate > 0
+        ? `Invoice for ${Api.fmt.rupee(amount, 2)}: ${Api.fmt.rupee(taxable, 2)} plus GST ${Api.fmt.rupee(amount - taxable, 2)} at ${rate}%.`
+        : `Invoice for ${Api.fmt.rupee(amount, 2)}, with no GST.`
       : 'No payment and no invoice will be recorded.');
   form.querySelector('.btn.primary').textContent = 'Renew until ' + Api.fmt.dateOnly(to);
 }
@@ -114,16 +118,18 @@ function subsSummary(form) {
 function paymentsPage() {
   const admin = state.role === 'admin',
     people = state.ws?.idToLogin,
+    // The GST columns appear only if GST is charged, or some recorded payment carries it.
+    gst = subsGst() || (state.ws?.payments || []).some((p) => Number(p.gst) > 0),
     rows = [...(state.ws?.payments || [])].sort((a, b) =>
       String(b.paid_on || b.due_on || '').localeCompare(String(a.paid_on || a.due_on || '')),
     );
-  return `<article class="card panel"><div class="panel-head"><div><h3>Payment details</h3><p>${admin ? 'Every payment recorded when a subscription was renewed, newest first.' : 'Payments recorded for your subscription, newest first.'}</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th>${admin ? '<th>Client</th>' : ''}<th>Period</th><th class="num">Before GST</th><th class="num">GST</th><th class="num">Amount</th><th>Received</th><th>Status</th><th>Print</th></tr></thead><tbody>${
+  return `<article class="card panel"><div class="panel-head"><div><h3>Payment details</h3><p>${admin ? 'Every payment recorded when a subscription was renewed, newest first.' : 'Payments recorded for your subscription, newest first.'}</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th>${admin ? '<th>Client</th>' : ''}<th>Period</th>${gst ? '<th class="num">Before GST</th><th class="num">GST</th>' : ''}<th class="num">Amount</th><th>Received</th><th>Status</th><th>Print</th></tr></thead><tbody>${
     rows
       .map(
         (p) =>
-          `<tr><td>${esc(p.invoice_no)}</td>${admin ? `<td>${esc(people?.get(p.client_id) || '—')}</td>` : ''}<td>${esc(p.period_label)}<small>${esc(p.billing)}</small></td><td class="num">${p.taxable == null ? '—' : Api.fmt.rupee(p.taxable, 2)}</td><td class="num">${p.gst == null ? '—' : Api.fmt.rupee(p.gst, 2)}<small>${p.gst_rate == null ? '' : Number(p.gst_rate) + '%'}</small></td><td class="num"><b>${Api.fmt.rupee(p.amount, 2)}</b></td><td>${p.paid_on ? Api.fmt.dateOnly(p.paid_on) : p.due_on ? 'Due ' + Api.fmt.dateOnly(p.due_on) : '—'}<small>${esc([p.mode, p.reference].filter(Boolean).join(' • '))}</small></td><td><span class="status ${p.status === 'Paid' ? 'green' : p.status === 'Overdue' ? 'red' : 'gold'}">${esc(p.status)}</span></td><td>${typeof invoiceButton === 'function' ? invoiceButton(p) : ''}</td></tr>`,
+          `<tr><td>${esc(p.invoice_no)}</td>${admin ? `<td>${esc(people?.get(p.client_id) || '—')}</td>` : ''}<td>${esc(p.period_label)}<small>${esc(p.billing)}</small></td>${gst ? `<td class="num">${p.taxable == null ? '—' : Api.fmt.rupee(p.taxable, 2)}</td><td class="num">${p.gst == null ? '—' : Api.fmt.rupee(p.gst, 2)}<small>${p.gst_rate == null ? '' : Number(p.gst_rate) + '%'}</small></td>` : ''}<td class="num"><b>${Api.fmt.rupee(p.amount, 2)}</b></td><td>${p.paid_on ? Api.fmt.dateOnly(p.paid_on) : p.due_on ? 'Due ' + Api.fmt.dateOnly(p.due_on) : '—'}<small>${esc([p.mode, p.reference].filter(Boolean).join(' • '))}</small></td><td><span class="status ${p.status === 'Paid' ? 'green' : p.status === 'Overdue' ? 'red' : 'gold'}">${esc(p.status)}</span></td><td>${typeof invoiceButton === 'function' ? invoiceButton(p) : ''}</td></tr>`,
       )
-      .join('') || `<tr><td colspan="${admin ? 9 : 8}" class="empty">No payments recorded.</td></tr>`
+      .join('') || `<tr><td colspan="${(admin ? 9 : 8) - (gst ? 0 : 2)}" class="empty">No payments recorded.</td></tr>`
   }</tbody></table></div></article>`;
 }
 
