@@ -75,8 +75,8 @@ project but **separate tables**: v1 uses schema `public`, v2 uses schema `v2`.
 ## Live site
 
 <https://racrm.fintecindia.com> (Hostinger) is deployed from the GitHub branch `deploy-v2`, which holds only
-this folder. To release changes: commit on `main`, run `npm run publish:v2`, then press *Deploy* in
-hPanel → racrm.fintecindia.com → Advanced → GIT if it does not redeploy on its own.
+this folder and is pulled by Hostinger on every push. The release steps, checks and rollback are in
+[RELEASE.md](../RELEASE.md); `npm run check:live` confirms the live site matches what was published.
 
 ## Signing a report
 

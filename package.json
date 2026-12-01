@@ -12,7 +12,8 @@
     "deploy:esign": "supabase functions deploy esign --project-ref nxtyswlxnmekpvlfuucg --use-api",
     "secrets:email": "node scripts/set-email-secrets.mjs",
     "deploy:email": "supabase functions deploy mailer login-code accounts client-link --remote=nxtyswlxnmekpvlfuucg --use-api",
-    "publish:v2": "node scripts/publish-v2.mjs"
+    "publish:v2": "node scripts/publish-v2.mjs",
+    "check:live": "node scripts/check-live.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/mona-sans": "^5.3.0",
