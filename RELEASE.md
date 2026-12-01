@@ -20,6 +20,8 @@ fail. The reverse is safe: a new database function nobody calls yet harms nothin
 
 - [ ] The change is committed on `main`. `npm run publish:v2` publishes commits, not unsaved files.
 - [ ] `node --check` passes on every changed `.js` file.
+- [ ] `npm test` passes. It checks the Quick input and advice CSV parsers, subscription periods and
+      the invoice wording (files in `tests/`). Add a test with any change to those.
 - [ ] Each new migration is one file, wrapped in `begin; … commit;`, so it applies fully or not at all.
 - [ ] A migration only adds (columns, functions, triggers). If it changes or drops something the
       live site still uses, split it: release the site change first, the removal later.
@@ -173,8 +175,9 @@ connection. Those still need care on the first production use after a change.
 
 ## Not covered yet
 
-- **Automated tests.** There are none. The parsers (advice CSV, Multi quick input) and the broker
-  order text are the first things worth testing.
+- **Automated tests** cover the parsers only (`npm test`). The broker order text is built inside
+  the database (`v2_private.broker_instruction_lines`) and is not tested: that needs the staging
+  database. Nothing tests the screens.
 - **Monitoring.** Nobody is told when the mailer or the hourly subscription job fails. Admin →
   Email delivery and Admin → Audit trail are the only places to look.
 - **Backups.** Supabase keeps its own; restoring one has never been rehearsed.

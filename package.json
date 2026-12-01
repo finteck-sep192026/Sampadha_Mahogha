@@ -16,7 +16,8 @@
     "check:live": "node scripts/check-live.mjs",
     "publish:v2:staging": "node scripts/publish-v2.mjs --staging",
     "check:live:staging": "node scripts/check-live.mjs --staging",
-    "staging:db": "node scripts/staging-db.mjs"
+    "staging:db": "node scripts/staging-db.mjs",
+    "test": "node --test tests/"
   },
   "devDependencies": {
     "@fontsource-variable/mona-sans": "^5.3.0",
