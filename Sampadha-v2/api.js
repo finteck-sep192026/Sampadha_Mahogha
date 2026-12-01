@@ -434,6 +434,7 @@
       clientDocuments,
       gmailLink,
       approvalRequired,
+      kycDocuments,
     ] = await Promise.all([
       role === 'client' ? rpc('my_onboarding').catch(() => null) : null,
       ['admin', 'sales'].includes(role) ? rpc('client_pending').catch(() => []) : [],
@@ -484,6 +485,10 @@
       role === 'client' ? ownGmailLink() : null,
       // false until the approval migration is applied and an Admin switches approval on
       ['ra', 'admin'].includes(role) ? rpc('report_approval_required').catch(() => false) : false,
+      // KYC documents: a client's own, or every client's for Admin (empty until the migration is applied)
+      ['admin', 'client'].includes(role)
+        ? all('kyc_documents', [['uploaded_at', false], ['id']]).catch(() => [])
+        : [],
     ]);
 
     // Whether each log has older rows than the ones loaded (the extra row is then dropped).
@@ -573,6 +578,7 @@
       reports: mappedReports,
       // true when an Admin other than the author must approve a report before it is sent
       approvalRequired: approvalRequired === true,
+      kycDocuments,
       researchClients,
       cashClients,
       // Broker auto-email details per client (a client gets only their own row)
@@ -722,6 +728,30 @@
   const submitRiskProfile = (answers) => rpc('submit_risk_profile', { p_answers: answers });
   const setClientKyc = (loginId, status) =>
     rpc('set_client_kyc', { p_login_id: loginId, p_status: status });
+  // A KYC document: stored under a fresh id in the client's own folder (never overwritten), then
+  // registered. clientUid is whose record it joins; loginId is given only when Admin uploads.
+  const KYC_FILE_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' };
+  async function addKycDocument(clientUid, loginId, file, kind, note) {
+    const extension = (file.name.split('.').pop() || '').toLowerCase();
+    if (!KYC_FILE_TYPES[extension]) throw new Error('The file must be a PDF, JPG or PNG.');
+    if (file.size > 10 * 1024 * 1024) throw new Error('The file must be 10 MB or smaller.');
+    const id = crypto.randomUUID();
+    must(
+      await sb.storage
+        .from(BUCKET)
+        .upload(`kyc/${clientUid}/${id}.${extension}`, file, { contentType: KYC_FILE_TYPES[extension], upsert: false }),
+    );
+    return rpc('add_kyc_document', {
+      p_id: id,
+      p_login_id: loginId,
+      p_kind: kind,
+      p_file_name: file.name,
+      p_extension: extension,
+      p_note: note || null,
+    });
+  }
+  const reviewKycDocument = (id, status, note) =>
+    rpc('review_kyc_document', { p_id: id, p_status: status, p_note: note || null });
   const cancelClientDocument = (id) => rpc('cancel_client_document', { p_id: id });
   // Stored under a fresh id (never overwritten), then registered; the client is notified by email.
   const sendClientDocument = withMail(async (client, file, details) => {
@@ -960,6 +990,8 @@
     riskQuestionnaire,
     submitRiskProfile,
     setClientKyc,
+    addKycDocument,
+    reviewKycDocument,
     sendClientDocument,
     cancelClientDocument,
     clientEsignStart,
