@@ -2019,6 +2019,14 @@ dialog.send-summary::backdrop {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.load-older {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
 .report-approval {
   display: block;
   margin-top: 4px;

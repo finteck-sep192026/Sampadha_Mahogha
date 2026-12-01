@@ -26,7 +26,16 @@ function stub() {
 
 // load('research-reports.js', 'multi-quick-input.js') → get('quickParseLeg'), run('1 + 1')
 export function load(...files) {
-  const globals = {};
+  // window keeps what a script assigns to it (window.Api = …) and stubs everything else.
+  const kept = {},
+    anything = stub(),
+    globals = {
+      window: new Proxy(kept, {
+        get: (target, key) => (key in target ? target[key] : anything),
+        set: (target, key, value) => ((target[key] = value), true),
+        has: () => true,
+      }),
+    };
   for (let attempt = 0; attempt < 200; attempt++) {
     const context = vm.createContext({ console, Intl, Date, Math, JSON, Number, String, ...globals });
     try {

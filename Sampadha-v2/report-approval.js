@@ -11,6 +11,9 @@ function approvalNote(r) {
   if (r.approved)
     return `<small class="report-approval"><span class="status green">Approved</span> by ${esc(r.approvedBy || 'an Admin')} · ${esc(r.approvedAt)}</small>`;
   if (!approvalMissing(r)) return '';
+  // Sent before approval was switched on: it only matters if it is sent to more clients.
+  if (r.recipients.length)
+    return '<small class="report-approval">Sent before approval was required; it needs approval only to be sent to more clients.</small>';
   return `<small class="report-approval"><span class="status gold">Needs approval</span> ${
     state.role === 'admin' && r.authorId === state.user?.uid
       ? 'by another Admin: you created it'
