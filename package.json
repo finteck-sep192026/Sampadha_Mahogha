@@ -13,7 +13,10 @@
     "secrets:email": "node scripts/set-email-secrets.mjs",
     "deploy:email": "supabase functions deploy mailer login-code accounts client-link --remote=nxtyswlxnmekpvlfuucg --use-api",
     "publish:v2": "node scripts/publish-v2.mjs",
-    "check:live": "node scripts/check-live.mjs"
+    "check:live": "node scripts/check-live.mjs",
+    "publish:v2:staging": "node scripts/publish-v2.mjs --staging",
+    "check:live:staging": "node scripts/check-live.mjs --staging",
+    "staging:db": "node scripts/staging-db.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/mona-sans": "^5.3.0",

@@ -90,6 +90,7 @@ Do the first block every time. Do the rest when the release touched that area.
 
 - [ ] Admin → Client subscriptions lists every client with the right end date and days left.
 - [ ] Open Renew on one client: the new period and invoice amounts in the summary are right. Close it.
+- [ ] Payment details → open one invoice (or receipt): the amounts add up and Print shows one page.
 
 **Email**
 
@@ -118,27 +119,54 @@ Do the first block every time. Do the rest when the release touched that area.
 
 - **A report sent in error** is not a release problem: withdraw it in the portal.
 
-## Staging copy (planned, not built)
+## Staging copy (tooling ready, not switched on)
 
 Today a mistake in a release is found by a client. A staging copy removes that: a second, separate
 portal with its own database and made-up clients, where a release is tried first.
 
-What it needs:
+The code side is in place: the site picks its Supabase project from the host name, the publish and
+check commands take a staging form, and a script builds the staging database. None of it has run,
+because the staging project and subdomain do not exist yet. To switch it on:
 
-1. **A second Supabase project** ("Sampadha staging"). This is the cost and the decision: check the
-   plan the account is on, since a free project may be enough for staging.
-2. **The same database.** Apply every file in `supabase/migrations/` to it in order, then create
-   demo logins with `npm run seed:demo` and `supabase/seed_v2.sql`, both pointed at the staging
+1. **Create a second Supabase project** ("Sampadha staging") in the Supabase dashboard. This is the
+   cost and the decision: check the plan the account is on, since a free project may be enough.
+   Note its project ref, URL and publishable key.
+2. **Build its database.** This applies every migration in order, then `supabase/seed_v2.sql`:
+
+   ```powershell
+   npm.cmd --prefix E:\Sampadha_Mahogha run staging:db -- <staging-project-ref>
+   ```
+
+   It refuses the production project. It has never been run, so expect to fix a step or two the
+   first time (for example an extension such as `pg_cron` that must be enabled in the dashboard
+   first). Then create demo logins with `npm run seed:demo`, with `.env` pointed at the staging
    project. Demo logins must never be created on production.
-3. **The same functions**, deployed to the staging project, with their own secrets:
+3. **Deploy the functions** to it (step 2 of Releasing, with the staging project ref), and set its
+   secrets:
    - a test mailbox for SMTP, so no real client is ever emailed;
+   - `PORTAL_URL=https://staging-racrm.fintecindia.com`, so links in emails point at staging;
+   - `ESIGN_RETURN_ORIGINS=https://staging-racrm.fintecindia.com`;
    - no `PDC_RELAY_KEY`, so nothing can be filed with CARE PaRRVA from staging;
    - the eSign provider's sandbox key if they offer one, otherwise leave eSign unset.
-4. **A staging site.** A Hostinger subdomain (for example `staging-racrm.fintecindia.com`) deployed
-   from a second branch, `deploy-v2-staging`. `Sampadha-v2/config.js` would pick the Supabase project
-   from the page's host name, so the same files serve both.
-5. **A second publish command**, `publish:v2:staging`, and the rule: publish to staging, run the
-   checks above there, then publish to production.
+4. **Fill in `SAMPADHA_STAGING`** in `Sampadha-v2/config.js` with the staging URL and publishable
+   key, and commit. Until then the staging host shows an error and never uses production.
+5. **Create the subdomain** `staging-racrm.fintecindia.com` in hPanel and connect its GIT page to
+   branch `deploy-v2-staging` (the first staging publish creates the branch).
+
+From then on, a release goes to staging first:
+
+```powershell
+npm.cmd --prefix E:\Sampadha_Mahogha run publish:v2:staging
+```
+
+```powershell
+npm.cmd --prefix E:\Sampadha_Mahogha run check:live:staging
+```
+
+Apply new migrations and functions to the staging project the same way as production, run the
+checks above on the staging site (it shows a brown "Staging copy" bar at the top), then release to
+production. A few email texts written inside older migrations name the production address; that is
+harmless on staging because its mail goes to the test mailbox.
 
 What staging cannot prove: real NSE filing, real Aadhaar eSign, and each client's own Gmail
 connection. Those still need care on the first production use after a change.

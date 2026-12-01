@@ -42,7 +42,7 @@ const GOOGLE_CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET')?.trim();
 const GMAIL_TOKEN_KEY = Deno.env.get('GMAIL_TOKEN_KEY')?.trim();
 const GMAIL_CONFIGURED = Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET && GMAIL_TOKEN_KEY);
 const CRON_SECRET = Deno.env.get('MAILER_CRON_SECRET');
-const PORTAL_URL = 'https://racrm.fintecindia.com';
+const PORTAL_URL = (Deno.env.get('PORTAL_URL')?.trim() || 'https://racrm.fintecindia.com').replace(/\/+$/, '');
 // Only as many rows as go out together are claimed at once: if the function dies, few rows are left
 // in 'Sending' with an unknown result. Gmail rows of a batch go in parallel, and nextIds() lets a batch
 // hold only one row per client, so they are always different mailboxes.

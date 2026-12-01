@@ -2019,6 +2019,36 @@ dialog.send-summary::backdrop {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.staging-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding: 6px 16px;
+  background: #8a5a00;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+dialog.invoice-sheet {
+  width: min(860px, calc(100vw - 32px));
+}
+.invoice-sheet iframe {
+  display: block;
+  width: 100%;
+  height: min(70vh, 900px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s, 6px);
+  background: #fff;
+}
+.invoice-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.invoice-sheet .actions {
+  margin-top: 16px;
+}
 @media print {
   .table-tools {
     display: none;
