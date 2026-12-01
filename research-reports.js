@@ -1572,10 +1572,14 @@ function researchSendSummary(r, plan) {
   const clients = researchClientRows().filter((c) => plan.ids.includes(c.id)),
     already = new Set(r.recipients || []),
     products = [...new Set(r.rows.map((row) => row.product).filter(Boolean))],
-    broker = clients.filter(
-      (c) => typeof brokerAutoEmailActive === 'function' && brokerAutoEmailActive(c.uid),
-    ),
     offTier = clients.filter((c) => products.length && !products.includes(c.tier)),
+    // The broker order holds only legs of the client's own tier, so an off-tier client gets none.
+    broker = clients.filter(
+      (c) =>
+        typeof brokerAutoEmailActive === 'function' &&
+        brokerAutoEmailActive(c.uid) &&
+        !offTier.includes(c),
+    ),
     signed = r.esignStatus === 'Signed',
     warnings = [];
   if (!signed)
@@ -1597,7 +1601,7 @@ function researchSendSummary(r, plan) {
         ', but ' +
         offTier.map((c) => c.id + ' (' + c.tier + ')').join(', ') +
         (offTier.length === 1 ? ' is' : ' are') +
-        ' on another tier.',
+        ' on another tier: they receive the report, but no order goes to their broker.',
     );
   return sendSummary({
     title: 'Send ' + r.ref + ' to clients?',
@@ -1612,7 +1616,7 @@ function researchSendSummary(r, plan) {
       id: c.id,
       note:
         c.tier +
-        (broker.includes(c) ? ' · broker auto-email' : '') +
+        (broker.includes(c) ? ' · broker order will be emailed' : '') +
         (already.has(c.uid) ? ' · already received, will be skipped' : ''),
       warn: sendSummaryGaps(c.uid, 'Multi'),
     })),
