@@ -117,13 +117,13 @@ function paymentsPage() {
     rows = [...(state.ws?.payments || [])].sort((a, b) =>
       String(b.paid_on || b.due_on || '').localeCompare(String(a.paid_on || a.due_on || '')),
     );
-  return `<article class="card panel"><div class="panel-head"><div><h3>Payment details</h3><p>${admin ? 'Every payment recorded when a subscription was renewed, newest first.' : 'Payments recorded for your subscription, newest first.'}</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th>${admin ? '<th>Client</th>' : ''}<th>Period</th><th class="num">Before GST</th><th class="num">GST</th><th class="num">Amount</th><th>Received</th><th>Status</th></tr></thead><tbody>${
+  return `<article class="card panel"><div class="panel-head"><div><h3>Payment details</h3><p>${admin ? 'Every payment recorded when a subscription was renewed, newest first.' : 'Payments recorded for your subscription, newest first.'}</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Invoice</th>${admin ? '<th>Client</th>' : ''}<th>Period</th><th class="num">Before GST</th><th class="num">GST</th><th class="num">Amount</th><th>Received</th><th>Status</th><th>Print</th></tr></thead><tbody>${
     rows
       .map(
         (p) =>
-          `<tr><td>${esc(p.invoice_no)}</td>${admin ? `<td>${esc(people?.get(p.client_id) || '—')}</td>` : ''}<td>${esc(p.period_label)}<small>${esc(p.billing)}</small></td><td class="num">${p.taxable == null ? '—' : Api.fmt.rupee(p.taxable, 2)}</td><td class="num">${p.gst == null ? '—' : Api.fmt.rupee(p.gst, 2)}<small>${p.gst_rate == null ? '' : Number(p.gst_rate) + '%'}</small></td><td class="num"><b>${Api.fmt.rupee(p.amount, 2)}</b></td><td>${p.paid_on ? Api.fmt.dateOnly(p.paid_on) : p.due_on ? 'Due ' + Api.fmt.dateOnly(p.due_on) : '—'}<small>${esc([p.mode, p.reference].filter(Boolean).join(' • '))}</small></td><td><span class="status ${p.status === 'Paid' ? 'green' : p.status === 'Overdue' ? 'red' : 'gold'}">${esc(p.status)}</span></td></tr>`,
+          `<tr><td>${esc(p.invoice_no)}</td>${admin ? `<td>${esc(people?.get(p.client_id) || '—')}</td>` : ''}<td>${esc(p.period_label)}<small>${esc(p.billing)}</small></td><td class="num">${p.taxable == null ? '—' : Api.fmt.rupee(p.taxable, 2)}</td><td class="num">${p.gst == null ? '—' : Api.fmt.rupee(p.gst, 2)}<small>${p.gst_rate == null ? '' : Number(p.gst_rate) + '%'}</small></td><td class="num"><b>${Api.fmt.rupee(p.amount, 2)}</b></td><td>${p.paid_on ? Api.fmt.dateOnly(p.paid_on) : p.due_on ? 'Due ' + Api.fmt.dateOnly(p.due_on) : '—'}<small>${esc([p.mode, p.reference].filter(Boolean).join(' • '))}</small></td><td><span class="status ${p.status === 'Paid' ? 'green' : p.status === 'Overdue' ? 'red' : 'gold'}">${esc(p.status)}</span></td><td>${typeof invoiceButton === 'function' ? invoiceButton(p) : ''}</td></tr>`,
       )
-      .join('') || `<tr><td colspan="${admin ? 8 : 7}" class="empty">No payments recorded.</td></tr>`
+      .join('') || `<tr><td colspan="${admin ? 9 : 8}" class="empty">No payments recorded.</td></tr>`
   }</tbody></table></div></article>`;
 }
 
