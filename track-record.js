@@ -134,7 +134,7 @@ function trackRecordPage() {
     calls
       .map(
         (c) =>
-          `<tr><td>${Api.fmt.dateOnly(trackIstDate(c.sentAt))}</td><td class="stamp">${esc(c.ref)}</td><td><b>${esc(c.name)}</b><small>${esc([c.strategy, c.symbol].filter(Boolean).join(' · '))}</small></td><td>${esc(c.product || '—')}</td><td>${c.legs}</td><td><span class="status ${c.state === 'Closed' ? (c.realised > 0 ? 'green' : c.realised < 0 ? 'red' : 'gray') : 'gold'}">${c.state === 'Closed' && c.measurable ? (c.realised > 0 ? 'Hit' : c.realised < 0 ? 'Miss' : 'Flat') : esc(c.state)}</span>${c.closedAt ? `<small>Closed ${Api.fmt.dateOnly(trackIstDate(c.closedAt))}</small>` : ''}</td><td class="num">${c.measurable ? trackMoney(c.realised) : '<small>No entry price</small>'}</td></tr>`,
+          `<tr><td>${Api.fmt.dateOnly(trackIstDate(c.sentAt))}</td><td class="stamp">${esc(c.ref)}</td><td><b>${esc(c.name)}</b><small>${esc([c.strategy, c.symbol].filter(Boolean).join(' · '))}</small></td><td>${esc(c.product || '—')}</td><td>${c.legs}</td><td><span class="status ${c.state === 'Closed' ? (c.realised > 0 ? 'green' : c.realised < 0 ? 'red' : 'gray') : 'gold'}">${c.state === 'Closed' && c.measurable ? (c.realised > 0 ? 'Hit' : c.realised < 0 ? 'Miss' : 'Flat') : esc(c.state)}</span>${c.closedAt ? `<small>Closed ${Api.fmt.dateOnly(trackIstDate(c.closedAt))}</small>` : ''}</td><td class="num">${!c.measurable ? '<small>No entry price</small>' : c.state === 'Open' ? '—' : trackMoney(c.realised)}</td></tr>`,
       )
       .join('') || '<tr><td colspan="7" class="empty">No call was sent to a client in this period.</td></tr>'
   }</tbody></table></div><p class="track-notes">${[
