@@ -319,6 +319,10 @@
     voidedAt: r.voided_at ? stamp(r.voided_at, true) + ' IST' : '',
     voidReason: r.void_reason || '',
     supersedes: r.supersedes || null,
+    // Second-person approval (migration 20261201000000): who approved it for sending, and when.
+    approved: !!r.approved_at,
+    approvedAt: r.approved_at ? stamp(r.approved_at, true) + ' IST' : '',
+    approvedBy: r.approved_by_login || '',
     // Cash: 'upload' (a finished PDF) or 'portfolio' (the older 12-column CSV reports).
     cashKind: r.cash_kind || 'portfolio',
     rows: legs
@@ -397,6 +401,7 @@
       riskProfiles,
       clientDocuments,
       gmailLink,
+      approvalRequired,
     ] = await Promise.all([
       role === 'client' ? rpc('my_onboarding').catch(() => null) : null,
       ['admin', 'sales'].includes(role) ? rpc('client_pending').catch(() => []) : [],
@@ -445,6 +450,8 @@
         ? []
         : ok(q('client_documents', (x) => x.order('created_at', { ascending: false }))),
       role === 'client' ? ownGmailLink() : null,
+      // false until the approval migration is applied and an Admin switches approval on
+      ['ra', 'admin'].includes(role) ? rpc('report_approval_required').catch(() => false) : false,
     ]);
 
     const exitsByLeg = new Map();
@@ -524,6 +531,8 @@
       payments,
       audit,
       reports: mappedReports,
+      // true when an Admin other than the author must approve a report before it is sent
+      approvalRequired: approvalRequired === true,
       researchClients,
       cashClients,
       // Broker auto-email details per client (a client gets only their own row)
@@ -589,6 +598,8 @@
   const voidReport = withMail((reportId, reason) =>
     rpc('void_research_report', { p_report_id: reportId, p_reason: reason }),
   );
+  const approveReport = (reportId) => rpc('approve_research_report', { p_report_id: reportId });
+  const setApprovalRequired = (on) => rpc('set_report_approval_required', { p_on: on });
   const setReportSupersedes = (reportId, oldReportId) =>
     rpc('set_report_supersedes', { p_report_id: reportId, p_old_report_id: oldReportId || null });
   const setSubscriptionEnd = (loginId, endsOn, reason) =>
@@ -883,6 +894,8 @@
     setSubscriptionEnd,
     voidReport,
     setReportSupersedes,
+    approveReport,
+    setApprovalRequired,
     createDraft,
     sendReport,
     createCashUploadDraft,
