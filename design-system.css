@@ -2019,6 +2019,19 @@ dialog.send-summary::backdrop {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.track-gain {
+  color: var(--green, #1c7c4a);
+  font-weight: 600;
+}
+.track-loss {
+  color: var(--red, #b3261e);
+  font-weight: 600;
+}
+.track-notes {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
 .staging-bar {
   position: sticky;
   top: 0;
