@@ -349,6 +349,27 @@
     recipients: deliveries.filter((d) => d.report_id === r.id).map((d) => d.client_id),
   });
 
+  // The server returns at most 1000 rows per request and says nothing when it cuts a list short,
+  // so a table is read page by page until a short page arrives. fetchPage(from, to) returns the
+  // rows at those positions (inclusive) of a list in a fixed order.
+  async function readAllPages(fetchPage, limit = Infinity, pageSize = 1000) {
+    const rows = [];
+    while (rows.length < limit) {
+      const want = Math.min(pageSize, limit - rows.length),
+        page = (await fetchPage(rows.length, rows.length + want - 1)) || [];
+      rows.push(...page);
+      if (page.length < want) break;
+    }
+    return rows;
+  }
+  // The two logs grow without end, so sign-in loads only the newest LOG_PAGE rows of each; "Load
+  // older" on the Audit trail and Email delivery pages raises the depth and reloads.
+  const LOG_PAGE = 500;
+  const logDepth = { audit: 1, mails: 1 };
+  const loadOlder = (log) => {
+    logDepth[log]++;
+  };
+
   // ───────────── workspace load (RLS decides what each role actually gets back) ─────────────
   async function loadWorkspace(profile) {
     const role = profile.role,
@@ -357,6 +378,17 @@
         const query = sb.from(table).select('*');
         return build ? build(query) : query;
       },
+      // Every row of a table, in a fixed order that ends in a unique column: [column, ascending].
+      all = (table, order, limit) =>
+        readAllPages(async (from, to) => {
+          let query = sb.from(table).select('*');
+          for (const [column, ascending = true] of order) query = query.order(column, { ascending });
+          const { data, error } = await query.range(from, to);
+          if (error) throw new Error(error.message);
+          return data;
+        }, limit),
+      // One row more than the page shows, to know whether there are older rows to offer.
+      log = (table, column, depth) => all(table, [[column, false], ['id', false]], depth * LOG_PAGE + 1),
       ok = async (promise) => {
         const { data, error } = await promise;
         if (error) throw new Error(error.message);
@@ -419,26 +451,26 @@
       [],
       ok(q('plans', (x) => x.order('sort_order'))),
       role === 'client'
-        ? ok(q('client_notifications', (x) => x.order('created_at', { ascending: false })))
+        ? all('client_notifications', [['created_at', false], ['id']])
         : [],
       ['admin', 'sales'].includes(role)
-        ? ok(q('client_applications', (x) => x.order('submitted_at', { ascending: false })))
+        ? all('client_applications', [['submitted_at', false], ['id']])
         : [],
       ['admin', 'sales', 'client'].includes(role)
-        ? ok(q('email_log', (x) => x.order('sent_at', { ascending: false })))
+        ? log('email_log', 'sent_at', logDepth.mails)
         : [],
-      ['admin', 'sales'].includes(role) ? ok(q('profiles', (x) => x.order('login_id'))) : [],
-      ['admin', 'sales', 'client'].includes(role) ? ok(q('subscriptions')) : [],
-      ['admin', 'client'].includes(role) ? ok(q('payments', (x) => x.order('invoice_no'))) : [],
+      ['admin', 'sales'].includes(role) ? all('profiles', [['login_id']]) : [],
+      ['admin', 'sales', 'client'].includes(role) ? all('subscriptions', [['id']]) : [],
+      ['admin', 'client'].includes(role) ? all('payments', [['invoice_no'], ['id']]) : [],
       role === 'admin'
-        ? ok(q('audit_log', (x) => x.order('at', { ascending: false }).limit(1000)))
+        ? log('audit_log', 'at', logDepth.audit)
         : [],
-      ok(q('research_reports', (x) => x.order('created_at', { ascending: false }))),
-      ok(q('research_legs')),
-      ok(q('research_leg_exits', (x) => x.order('at'))),
-      ok(q('research_attachments')),
-      ok(q('cash_report_rows')),
-      ok(q('research_deliveries')),
+      all('research_reports', [['created_at', false], ['id']]),
+      all('research_legs', [['id']]),
+      all('research_leg_exits', [['at'], ['id']]),
+      all('research_attachments', [['id']]),
+      all('cash_report_rows', [['id']]),
+      all('research_deliveries', [['report_id'], ['client_id']]),
       ['ra', 'admin'].includes(role) ? rpc('list_research_clients') : [],
       ['ra', 'admin'].includes(role) ? rpc('list_cash_clients') : [],
       staff
@@ -448,11 +480,17 @@
       ok(q('risk_profiles', (x) => x.order('submitted_at', { ascending: false }).limit(200))),
       role === 'ra'
         ? []
-        : ok(q('client_documents', (x) => x.order('created_at', { ascending: false }))),
+        : all('client_documents', [['created_at', false], ['id']]),
       role === 'client' ? ownGmailLink() : null,
       // false until the approval migration is applied and an Admin switches approval on
       ['ra', 'admin'].includes(role) ? rpc('report_approval_required').catch(() => false) : false,
     ]);
+
+    // Whether each log has older rows than the ones loaded (the extra row is then dropped).
+    const mailsMore = mails.length > logDepth.mails * LOG_PAGE,
+      auditMore = audit.length > logDepth.audit * LOG_PAGE;
+    if (mailsMore) mails.length = logDepth.mails * LOG_PAGE;
+    if (auditMore) audit.length = logDepth.audit * LOG_PAGE;
 
     const exitsByLeg = new Map();
     exits.forEach((e) => exitsByLeg.set(e.leg_id, [...(exitsByLeg.get(e.leg_id) || []), e]));
@@ -521,6 +559,8 @@
       alerts: alerts.map(mapAlert),
       applications: apps.map(mapApplication),
       mails: mails.map((m) => mapMail(m, reportRefs)),
+      mailsMore,
+      auditMore,
       mailMeta,
       productPrices,
       brokerDesks,
@@ -935,6 +975,8 @@
     esignStart,
     esignVerify,
     parrvaSubmit,
+    loadOlder,
+    readAllPages,
     fmt: { stamp, rupee, dateOnly },
   };
 })();
