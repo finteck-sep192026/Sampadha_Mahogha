@@ -22,9 +22,10 @@ window.SAMPADHA_CONFIG = {
     phone: '',
     scoresUrl: 'https://scores.sebi.gov.in',
     odrUrl: 'https://smartodr.in',
-    // GST details for the invoice printed from Payment details (invoice.js). While gstin is empty
-    // the page prints as a "Payment receipt" with no tax lines; once it is filled in, it prints as
-    // a "Tax invoice" with CGST and SGST. Fill in all of them together.
+    // The firm is not registered under GST, so these stay empty: renewals record the amount with
+    // no GST, and the invoice printed from Payment details has no tax lines. If the firm registers,
+    // fill in all of them together: the Renew form then asks for a GST rate and the invoice prints
+    // as a "Tax invoice" with CGST and SGST.
     legalName: '', // the name on the GST registration, if it differs from name
     address: '', // registered address, one line
     state: '', // for example 'Telangana'

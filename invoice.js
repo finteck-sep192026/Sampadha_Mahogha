@@ -2,12 +2,13 @@
 //
 // The payment row already holds the invoice number, the period and the GST split (migration
 // 20261127020000); this lays it out as a page that prints or saves as PDF from the browser.
-// The firm's GST details come from config.js (firm.gstin, address, state, sac). Until the GSTIN is
-// filled in, the page is a "Payment receipt", never a "Tax invoice": a tax invoice without the
-// supplier's GSTIN is not valid, so the portal does not pretend to issue one.
+// The firm is not registered under GST, so firm.gstin in config.js is empty and the page is a plain
+// "Invoice" for the amount received, with no tax lines. If the firm registers later, fill in
+// gstin, address, state, stateCode and sac there: the page becomes a "Tax invoice" and the Renew
+// form asks for a GST rate again (subscriptions.js reads the same setting).
 //
-// No client address is held, so the place of supply is the firm's own state (IGST Act s.12(2)(b)):
-// the GST is shown as CGST and SGST in equal halves.
+// In that case, as no client address is held, the place of supply is the firm's own state (IGST
+// Act s.12(2)(b)) and the GST is shown as CGST and SGST in equal halves.
 const invoiceRupee = (n) => Api.fmt.rupee(n, 2);
 
 // 1,23,456.50 → "One lakh twenty-three thousand four hundred fifty-six rupees and fifty paise only"
@@ -87,9 +88,9 @@ tfoot tr.total td{border-top:2px solid #14202e;font-size:15px;font-weight:700}
 @media print{body{padding:0}}
 </style></head><body>
 <div class="top"><div><h1>${esc(firm.legalName || firm.name || 'Sampadha')}</h1>${firm.address ? `<p>${esc(firm.address)}</p>` : ''}<p class="muted">${esc(firm.registration || '')}</p>${tax ? `<p>GSTIN <b>${esc(firm.gstin)}</b>${firm.state ? ' · ' + esc(firm.state) + (firm.stateCode ? ' (' + esc(firm.stateCode) + ')' : '') : ''}</p>` : ''}</div>
-<div class="kind"><b>${tax ? 'Tax invoice' : 'Payment receipt'}</b><p>${esc(p.invoice_no)}</p><p class="muted">${Api.fmt.dateOnly(p.paid_on)}</p></div></div>
+<div class="kind"><b>${tax ? 'Tax invoice' : 'Invoice'}</b><p>${esc(p.invoice_no)}</p><p class="muted">${Api.fmt.dateOnly(p.paid_on)}</p></div></div>
 <div class="cols"><div><h2>Billed to</h2><p><b>${clean(client.name) || 'Client'}</b></p><div class="facts">${line('Client ID', clean(client.login))}${line('PAN', clean(client.pan))}${line('Email', clean(client.email))}${line('Mobile', clean(client.mobile))}</div></div>
-<div><h2>Details</h2><div class="facts">${line(tax ? 'Invoice number' : 'Receipt number', esc(p.invoice_no))}${line('Date', Api.fmt.dateOnly(p.paid_on))}${tax && firm.state ? line('Place of supply', esc(firm.state) + (firm.stateCode ? ' (' + esc(firm.stateCode) + ')' : '')) : ''}${line('Billing', esc(p.billing || ''))}</div></div></div>
+<div><h2>Details</h2><div class="facts">${line('Invoice number', esc(p.invoice_no))}${line('Date', Api.fmt.dateOnly(p.paid_on))}${tax && firm.state ? line('Place of supply', esc(firm.state) + (firm.stateCode ? ' (' + esc(firm.stateCode) + ')' : '')) : ''}${line('Billing', esc(p.billing || ''))}</div></div></div>
 <table><thead><tr><th>Description</th>${tax ? '<th>SAC</th>' : ''}<th class="num">Amount</th></tr></thead>
 <tbody><tr><td><b>${esc(firm.serviceDescription || 'Research analyst subscription')}${plan ? ': ' + esc(plan.name) : ''}</b><br><span class="muted">Period ${period}</span></td>${tax ? `<td>${esc(firm.sac || '')}</td>` : ''}<td class="num">${invoiceRupee(tax ? p.taxable : p.amount)}</td></tr></tbody>
 <tfoot>${
@@ -99,19 +100,15 @@ tfoot tr.total td{border-top:2px solid #14202e;font-size:15px;font-weight:700}
   }<tr class="total"><td${tax ? ' colspan="2"' : ''} class="num">Total received</td><td class="num">${invoiceRupee(p.amount)}</td></tr></tfoot></table>
 <p class="words"><span class="muted">Amount in words:</span> ${esc(invoiceWords(p.amount))}</p>
 <p class="paid">Received ${invoiceRupee(p.amount)} on ${Api.fmt.dateOnly(p.paid_on)}${p.mode ? ' by ' + esc(p.mode) : ''}${p.reference ? ' (reference ' + esc(p.reference) + ')' : ''}.</p>
-<div class="foot"><p>${esc(firm.riskWarning || '')}</p><p>${esc(firm.sebiNote || '')}</p><p>${firm.contactEmail ? 'Questions about this ' + (tax ? 'invoice' : 'receipt') + ': ' + esc(firm.contactEmail) + '. ' : ''}This is a computer-generated ${tax ? 'invoice' : 'receipt'} and needs no signature.</p></div>
+<div class="foot"><p>${esc(firm.riskWarning || '')}</p><p>${esc(firm.sebiNote || '')}</p><p>${firm.contactEmail ? 'Questions about this invoice: ' + esc(firm.contactEmail) + '. ' : ''}This is a computer-generated invoice and needs no signature.</p></div>
 </body></html>`;
 }
 
 function invoiceOpen(p) {
   const dialog = document.createElement('dialog');
   dialog.className = 'send-summary invoice-sheet';
-  dialog.setAttribute('aria-label', (invoiceIsTax() ? 'Invoice ' : 'Receipt ') + p.invoice_no);
-  dialog.innerHTML = `<iframe title="${esc(p.invoice_no)}"></iframe>${
-    !invoiceIsTax() && state.role === 'admin'
-      ? '<p class="invoice-note">This prints as a payment receipt, not a tax invoice, because the firm’s GSTIN is not set. Add gstin, address, state, stateCode and sac under firm in config.js and it becomes a tax invoice with CGST and SGST shown.</p>'
-      : ''
-  }<div class="actions"><button type="button" class="btn primary" data-invoice-print>Print or save as PDF</button><button type="button" class="btn secondary" data-invoice-close autofocus>Close</button></div>`;
+  dialog.setAttribute('aria-label', 'Invoice ' + p.invoice_no);
+  dialog.innerHTML = `<iframe title="${esc(p.invoice_no)}"></iframe><div class="actions"><button type="button" class="btn primary" data-invoice-print>Print or save as PDF</button><button type="button" class="btn secondary" data-invoice-close autofocus>Close</button></div>`;
   document.body.append(dialog);
   const frame = dialog.querySelector('iframe');
   frame.srcdoc = invoiceDocument(p);
@@ -127,7 +124,7 @@ function invoiceOpen(p) {
 // The button in the payments list: only a paid payment with a number has anything to print.
 const invoiceButton = (p) =>
   p.status === 'Paid' && p.invoice_no && p.paid_on
-    ? `<button type="button" class="btn secondary" data-invoice="${esc(p.id)}">${invoiceIsTax() ? 'Invoice' : 'Receipt'}</button>`
+    ? `<button type="button" class="btn secondary" data-invoice="${esc(p.id)}">Invoice</button>`
     : '';
 
 document.addEventListener('click', (event) => {
