@@ -178,6 +178,8 @@ connection. Those still need care on the first production use after a change.
 - **Automated tests** cover the parsers only (`npm test`). The broker order text is built inside
   the database (`v2_private.broker_instruction_lines`) and is not tested: that needs the staging
   database. Nothing tests the screens.
-- **Monitoring.** Nobody is told when the mailer or the hourly subscription job fails. Admin →
-  Email delivery and Admin → Audit trail are the only places to look.
+- **Monitoring.** Admin → System health looks for failed or stuck emails, a stopped subscription
+  job, failed PaRRVA filings, a down relay and work left waiting, and the Admin overview shows a
+  notice when it finds something. It only tells someone who signs in: nothing sends an alert to a
+  phone or mailbox when a failure happens.
 - **Backups.** Supabase keeps its own; restoring one has never been rehearsed.
