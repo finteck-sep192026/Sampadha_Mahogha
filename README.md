@@ -1,8 +1,8 @@
 # Sampadha Wealth Portal v2
 
 Four-role portal (Admin, Research Analyst, Sales, Client) built from the `samapadha-mahoga2` prototype
-(updated with the 25 Oct 2026 `sampadha-mahg-oct-25 new` prototype) and connected to Supabase. v1 (`../Sampadha-mah`) keeps running unchanged; both apps use the same Supabase
-project but **separate tables**: v1 uses schema `public`, v2 uses schema `v2`.
+(updated with the 25 Oct 2026 `sampadha-mahg-oct-25 new` prototype) and connected to Supabase. The first version (v1, folder `Sampadha-mah`) was retired on 2 Dec 2026; the repo's main README says how
+to get it back. Its tables are still in schema `public` of the same Supabase project; this app uses schema `v2`.
 
 ## What is real here
 
