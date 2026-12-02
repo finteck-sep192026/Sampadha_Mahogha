@@ -204,6 +204,7 @@
     type: r.mail_type,
     status: r.status,
     sent: stamp(r.sent_at, true) + ' IST',
+    sentAt: r.sent_at,
     delivered: r.delivered_at ? stamp(r.delivered_at, true) + ' IST' : '',
     note: r.provider_message || '',
     body: r.body,
