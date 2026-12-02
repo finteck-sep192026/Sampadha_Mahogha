@@ -2047,6 +2047,14 @@ dialog.send-summary::backdrop {
   max-height: 70vh;
   margin: 0 auto;
 }
+.health-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 17px;
+}
 .load-older {
   display: flex;
   align-items: center;
