@@ -22,7 +22,11 @@ const ok = (...args) => {
 };
 
 const branch = process.argv.includes('--staging') ? 'deploy-v2-staging' : 'deploy-v2';
-const split = git('subtree', 'split', '--prefix', 'Sampadha-v2');
+// The commit is fixed first: the split and the "Publish main …" label must be the same commit, even
+// if a new commit lands on main while the split runs (on 3 Dec 2026 one did, and deploy-v2 was
+// labelled with a commit whose files it did not have).
+const head = git('rev-parse', 'HEAD');
+const split = git('subtree', 'split', '--prefix', 'Sampadha-v2', head);
 // The staging branch does not exist until its first publish.
 const remote = ok('fetch', 'origin', branch) ? git('rev-parse', 'FETCH_HEAD') : null;
 let commit = split;
@@ -31,8 +35,7 @@ if (remote && (remote === split || ok('diff', '--quiet', remote, split))) {
   process.exit(0);
 }
 if (remote && !ok('merge-base', '--is-ancestor', remote, split)) {
-  const main = git('rev-parse', '--short', 'HEAD');
-  commit = git('commit-tree', `${split}^{tree}`, '-p', remote, '-p', split, '-m', `Publish main ${main}`);
+  commit = git('commit-tree', `${split}^{tree}`, '-p', remote, '-p', split, '-m', `Publish main ${head.slice(0, 7)}`);
 }
 git('push', 'origin', `${commit}:refs/heads/${branch}`);
 console.log(`${branch} -> ${commit.slice(0, 7)}`);
