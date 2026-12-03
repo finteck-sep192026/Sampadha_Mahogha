@@ -11,3 +11,7 @@ verify_jwt = false
 
 [functions.client-link]
 verify_jwt = false
+
+# Called by the evening schedule with x-cron-secret and no Supabase token; checks callers itself.
+[functions.nse-prices]
+verify_jwt = false

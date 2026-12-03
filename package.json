@@ -16,7 +16,8 @@
     "publish:v2:staging": "node scripts/publish-v2.mjs --staging",
     "check:live:staging": "node scripts/check-live.mjs --staging",
     "staging:db": "node scripts/staging-db.mjs",
-    "test": "node --test tests/"
+    "test": "node --test tests/",
+    "deploy:nse": "supabase functions deploy nse-prices --remote=nxtyswlxnmekpvlfuucg --use-api"
   },
   "devDependencies": {
     "@fontsource-variable/mona-sans": "^5.3.0",
