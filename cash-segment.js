@@ -1,4 +1,5 @@
-// Cash Segment: LC/MC/SC reports made outside the portal and uploaded as a finished PDF, organised
+// Cash Segment: reports for the six Cash products (CASH_PRODUCTS) made outside the portal and
+// uploaded as a finished PDF, organised
 // by Monthly, Quarterly and Half-Yearly frequency. Reports already made from the old 12-column CSV
 // still open, sign and send (cash_kind 'portfolio'). Signing and delivery live in Supabase (schema
 // v2) and share the Aadhaar eSign, PDF storage and "Reports received" flow with Multi reports.
@@ -7,7 +8,17 @@ let cashSelectedId = null,
   cashInternalRender = false;
 // Activity is kept for this browser session only (shown on the RA Overview).
 const cashRaActivity = [];
-const CASH_PRODUCTS = { LC: 'Large Cap', MC: 'Mid Cap', SC: 'Small Cap' };
+// Code (stored in research_reports.cash_product) → name. The database accepts exactly these codes
+// (create_cash_upload_draft, migration 20261203000000_v2_cash_six_products.sql): change both together.
+const CASH_PRODUCTS = {
+  TT: 'Telugu Titans',
+  MGC: 'Mega Cap',
+  LC: 'Large Cap',
+  MC: 'Mid Cap',
+  SC: 'Small Cap',
+  MIC: 'Micro Cap',
+};
+const cashProductName = (code) => CASH_PRODUCTS[code] || code || '';
 const CASH_FREQUENCIES = ['Monthly', 'Quarterly', 'Half-Yearly'];
 const CASH_RETURN_PARAM = 'esign_cash';
 const cashEscape = (value) =>
@@ -371,7 +382,11 @@ function cashReportGroups() {
 }
 function cashCreateForm() {
   return (
-    '<article class="card panel cash-create-card"><div class="panel-head"><div><p class="overline">New Cash report</p><h3>Upload Cash Segment report</h3><p>Select the market-cap product and reporting period, then upload the finished report as a PDF.</p></div></div><form id="cashCreateForm"><div class="form-grid three"><label class="field">Product<select name="product" required><option value="">Select product</option><option>LC</option><option>MC</option><option>SC</option></select></label><label class="field">Report frequency<select name="frequency" required><option value="">Select report frequency</option><option>Monthly</option><option>Quarterly</option><option>Half-Yearly</option></select></label><label class="field">Report PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required disabled><small id="cashPdfHint">Select the product and frequency first.</small></label></div><div class="cash-form-actions"><button class="btn primary" disabled>Upload report</button></div><p id="cashCreateMessage" class="research-message research-error" role="alert"></p></form></article>'
+    '<article class="card panel cash-create-card"><div class="panel-head"><div><p class="overline">New Cash report</p><h3>Upload Cash Segment report</h3><p>Select the market-cap product and reporting period, then upload the finished report as a PDF.</p></div></div><form id="cashCreateForm"><div class="form-grid three"><label class="field">Product<select name="product" required><option value="">Select product</option>' +
+    Object.entries(CASH_PRODUCTS)
+      .map(([code, name]) => '<option value="' + code + '">' + name + '</option>')
+      .join('') +
+    '</select></label><label class="field">Report frequency<select name="frequency" required><option value="">Select report frequency</option><option>Monthly</option><option>Quarterly</option><option>Half-Yearly</option></select></label><label class="field">Report PDF<input name="pdf" type="file" accept=".pdf,application/pdf" required disabled><small id="cashPdfHint">Select the product and frequency first.</small></label></div><div class="cash-form-actions"><button class="btn primary" disabled>Upload report</button></div><p id="cashCreateMessage" class="research-message research-error" role="alert"></p></form></article>'
   );
 }
 
@@ -385,7 +400,7 @@ function cashPdfPanel(report) {
     '</p><h3>Report PDF</h3><p>' +
     cashEscape(report.title) +
     ' · ' +
-    cashEscape(report.product) +
+    cashEscape(cashProductName(report.product)) +
     ' · ' +
     (report.cashKind === 'upload'
       ? 'uploaded report (' + cashEscape(report.fileName) + ')'
@@ -488,7 +503,7 @@ function cashSendSummary(report, plan, signing) {
     title: (signing ? 'Sign and send ' : 'Send ') + report.ref + '?',
     rows: [
       ['Report', cashEscape(report.title)],
-      ['Product', cashEscape(report.product || '')],
+      ['Product', cashEscape(cashProductName(report.product))],
       ['Signature', signing ? 'You are about to sign' : 'Signed with Aadhaar eSign'],
       [
         'CARE PaRRVA',
@@ -921,7 +936,7 @@ document.querySelector('#content').addEventListener('submit', async (event) => {
       frequency = form.elements.frequency.value;
     message.textContent = '';
     try {
-      if (!product) throw new Error('Select LC, MC or SC.');
+      if (!product) throw new Error('Select the product.');
       if (!frequency) throw new Error('Select Monthly, Quarterly or Half-Yearly.');
       if (!file) throw new Error('Choose the report PDF.');
       const sha = await cashCheckPdf(file);
@@ -933,7 +948,7 @@ document.querySelector('#content').addEventListener('submit', async (event) => {
       cashTrackRa(
         'Cash Segment',
         'Uploaded report',
-        product + ' ' + frequency + ' report: ' + file.name,
+        cashProductName(product) + ' ' + frequency + ' report: ' + file.name,
       );
       cashShowReport(created.id);
     } catch (error) {
