@@ -1021,7 +1021,9 @@ function researchHistory() {
           '<small>' +
           (r.segment === 'Cash'
             ? 'Cash ' +
-              reportEscape(r.cashProduct) +
+              reportEscape(
+                typeof cashProductName === 'function' ? cashProductName(r.cashProduct) : r.cashProduct,
+              ) +
               ' · ' +
               (r.cashKind === 'upload' ? 'uploaded PDF' : r.cashRows.length + ' stocks')
             : r.rows.length + (r.rows.length === 1 ? ' recommendation' : ' recommendations')) +
