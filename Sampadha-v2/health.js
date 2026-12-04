@@ -84,7 +84,8 @@ function healthChecks(ws, now) {
     detail: signing.length
       ? `${healthCount(signing.length, 'report has', 'reports have')} had a signature requested for more than a day without being signed.`
       : 'No signature has been pending more than a day.',
-    page: 'multiReports',
+    // Goes to the list the waiting report is in.
+    page: signing.length && signing.every((r) => r.segment === 'Cash') ? 'cashSegment' : 'multiReports',
   });
 
   // A replacement left open: its clients cannot open the unsigned PDF until it is finished.

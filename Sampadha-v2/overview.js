@@ -129,9 +129,11 @@ function adminOverview() {
     rows = complianceRows().filter((r) => r.is_active),
     clientsTotal = rows.length,
     pendingApps = (ws.applications || []).filter((a) => a.status === 'Pending').length,
+    // Withdrawn and discarded reports are finished business: they are not waiting for anything.
+    live = reports.filter((r) => !r.voided),
     sent30 = reports.filter((r) => withinDays(r.sentAt, 30)),
-    unsigned = reports.filter((r) => r.esignStatus !== 'Signed').length,
-    signedNotSent = reports.filter((r) => r.esignStatus === 'Signed' && !r.sentAt).length,
+    unsigned = live.filter((r) => r.esignStatus !== 'Signed').length,
+    signedNotSent = live.filter((r) => r.esignStatus === 'Signed' && !r.sentAt).length,
     complete = rows.filter(
       (r) => r.risk_category && r.agreement_signed_at && /^verified/i.test(r.kyc_status || ''),
     ).length,
@@ -139,12 +141,12 @@ function adminOverview() {
   return `${statCards([
     ['Active clients', String(clientsTotal), pendingApps ? `${pendingApps} application${pendingApps > 1 ? 's' : ''} awaiting approval` : 'No applications waiting'],
     ['Reports delivered', String(sent30.length), 'In the last 30 days'],
-    ['Awaiting signature', String(unsigned), signedNotSent ? `${signedNotSent} signed, not yet sent` : 'Every signed report has been sent'],
+    ['Not signed yet', String(unsigned), signedNotSent ? `${signedNotSent} signed, not yet sent` : 'Every signed report has been sent'],
     ['Compliance complete', `${complete} of ${clientsTotal}`, 'Risk profile, agreement and KYC'],
   ])}<section class="overview-grid">${chartCard({
     id: 'chartDelivered',
     title: 'Reports delivered',
-    subtitle: 'Signed reports sent to clients each month, ' + chart.range,
+    subtitle: 'Reports sent to clients each month, signed or not, ' + chart.range,
   })}<article class="card panel"><div class="panel-head"><div><h3>Client compliance</h3><p>Out of ${clientsTotal} active clients</p></div><button class="btn secondary" data-go="clients">Open</button></div><div class="meters">${meterRow('Risk profile done', rows.filter((r) => r.risk_category).length, clientsTotal)}${meterRow('Agreement signed', rows.filter((r) => r.agreement_signed_at).length, clientsTotal)}${meterRow('KYC verified', rows.filter((r) => /^verified/i.test(r.kyc_status || '')).length, clientsTotal)}${meterRow('Broker auto-email on', rows.filter((r) => r.broker_email_status === 'Active').length, clientsTotal)}</div></article></section><article class="card panel"><div class="panel-head"><div><h3>Recent activity</h3><p>Latest entries in the audit trail</p></div><button class="btn secondary" data-go="audit">View all</button></div>${activityFeed((ws.audit || []).slice(0, 6))}</article>`;
 }
 

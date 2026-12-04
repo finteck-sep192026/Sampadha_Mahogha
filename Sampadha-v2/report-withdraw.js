@@ -87,9 +87,9 @@ function withdrawDialog(r) {
       show(state.page);
       toast(
         `${done.report_ref} ${left ? 'withdrawn' : 'discarded'}.` +
-          (done.clients_told ? ` ${done.clients_told} client(s) told.` : '') +
+          (done.clients_told ? ` ${done.clients_told === 1 ? '1 client' : done.clients_told + ' clients'} told.` : '') +
           (done.broker_orders_already_sent
-            ? ` ${done.broker_orders_already_sent} broker order(s) had already gone out.`
+            ? ` ${done.broker_orders_already_sent === 1 ? '1 broker order' : done.broker_orders_already_sent + ' broker orders'} had already gone out.`
             : ''),
       );
     } catch (error) {
