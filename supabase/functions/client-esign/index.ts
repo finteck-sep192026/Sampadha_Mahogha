@@ -11,6 +11,8 @@
 // Only this function (service role) can mark a document signed. Secrets as for the esign function:
 //   FINANALYZ_API_KEY (required), ESIGN_RETURN_ORIGINS (optional)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { pdfPages } from '../_shared/pdf-pages.ts';
+import { signPositions } from '../_shared/sign-spot.ts';
 
 const BUCKET = 'v2-research';
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -160,14 +162,14 @@ async function start(profile: Profile, body: Record<string, unknown>) {
   if (pdf.length > MAX_PDF_BYTES) throw new HttpError(400, 'The PDF is larger than 10 MB.');
   if (new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-')
     throw new HttpError(400, 'The document is not a PDF.');
-  const pages = Math.max(
-    1,
-    (new TextDecoder().decode(pdf).match(/\/Type \/Page\b(?!s)/g) ?? []).length,
-  );
-  // Signature at the bottom right of every page, or of the last page only.
-  const spot = [{ x: 560, y: 40 }];
-  const positions: Record<number, typeof spot> = {};
-  for (let page = doc.sign_pages === 'All' ? 1 : pages; page <= pages; page++) positions[page] = spot;
+  // Signature fully inside the bottom right of every page, or of the last page only, whatever
+  // each page's size (_shared/sign-spot.ts).
+  let positions;
+  try {
+    positions = signPositions(await pdfPages(pdf), doc.sign_pages === 'All' ? 'all' : 'last');
+  } catch (error) {
+    throw new HttpError(400, (error as Error).message);
+  }
 
   const session = await gateway('/initiate', {
     method: 'POST',
@@ -220,7 +222,7 @@ async function start(profile: Profile, body: Record<string, unknown>) {
   await audit(profile, 'document.esign_requested', doc.doc_ref, {
     provider_document_id: session.client_id,
     pdf_sha256: hash,
-    pages,
+    pages: Object.keys(positions).map(Number),
   });
   return { url: session.url };
 }

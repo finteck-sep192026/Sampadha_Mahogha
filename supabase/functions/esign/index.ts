@@ -12,8 +12,16 @@
 //   FINANALYZ_API_KEY   (required)
 //   ESIGN_RETURN_ORIGINS  comma-separated origins allowed as returnUrl (optional)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { pdfPages } from '../_shared/pdf-pages.ts';
+import { signerFromPdf } from '../_shared/esign-cert.ts';
+import { signPositions } from '../_shared/sign-spot.ts';
 
 const BUCKET = 'v2-research';
+// Same registration as _shared/disclosure.ts and config.js.
+const SEBI_REGISTRATION = 'SEBI RA INH000031107';
+// 'Aadhaar: Avadutha Bhanuprakash; SEBI RA INH000031107; CASH-27238' (the Aadhaar part once known).
+const signReason = (aadhaarName: string | null | undefined, reportRef: string) =>
+  [aadhaarName ? 'Aadhaar: ' + aadhaarName.trim() : '', SEBI_REGISTRATION, reportRef].filter(Boolean).join('; ');
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const API_BASE = 'https://console.finanalyz.com/production/esign';
 // The eSign service fails on non-HTTPS callback URLs, so only HTTPS origins are accepted.
@@ -117,7 +125,7 @@ async function caller(req: Request) {
     throw new HttpError(401, 'Enter the sign-in code we emailed you, then try again.');
   const { data: profile } = await v2
     .from('profiles')
-    .select('id, login_id, role, full_name, email, is_active')
+    .select('id, login_id, role, full_name, esign_name, email, is_active')
     .eq('id', data.user.id)
     .maybeSingle();
   if (!profile?.is_active || !['ra', 'admin'].includes(profile.role))
@@ -166,16 +174,14 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
   if (pdf.length > MAX_PDF_BYTES) throw new HttpError(400, 'The report PDF is larger than 10 MB.');
   if (new TextDecoder().decode(pdf.subarray(0, 5)) !== '%PDF-')
     throw new HttpError(400, 'The uploaded preview is not a PDF.');
-  // The signature goes at the bottom right of the last page. Our own PDFs write "/Type /Page";
-  // Word and others write "/Type/Page", and the page tree's /Count covers compressed ones.
-  const text = new TextDecoder().decode(pdf),
-    pages = Math.max(
-      1,
-      (text.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length,
-      ...[...text.matchAll(/<<[^<>]*\/Type\s*\/Pages\b[^<>]*>>/g)].map((m) =>
-        Number(m[0].match(/\/Count\s+(\d+)/)?.[1] ?? 0),
-      ),
-    );
+  // The signature goes fully inside the bottom right of the last page, whatever its size
+  // (_shared/sign-spot.ts).
+  let positions;
+  try {
+    positions = signPositions(await pdfPages(pdf), 'last');
+  } catch (error) {
+    throw new HttpError(400, (error as Error).message);
+  }
 
   const session = await gateway('/initiate', {
     method: 'POST',
@@ -185,14 +191,18 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
       callback_url: returnUrl,
       config: {
         auth_mode: '1',
-        reason: 'Research report ' + report.report_ref,
+        // The box reads: Digitally signed by <portal account name> / Date / Reason: <this>.
+        // The reason carries the name as on Aadhaar (learned from the signer's certificate after
+        // their first signing), the SEBI registration and our own report number.
+        reason: signReason(profile.esign_name, report.report_ref),
         accept_selfie: false,
         allow_selfie_upload: false,
         accept_virtual_sign: false,
         track_location: false,
-        positions: { [pages]: [{ x: 560, y: 40 }] },
+        positions,
       },
       prefill_options: {
+        // First line of the box: the portal account (e.g. Sampadha Research).
         full_name: profile.full_name,
         mobile_number: mobile,
         user_email: profile.email,
@@ -269,12 +279,19 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       .upload(path, signed, { contentType: 'application/pdf', upsert: true });
     if (uploadError) throw new HttpError(500, uploadError.message);
     const signedAt = new Date().toISOString();
+    // The signer as on Aadhaar (certificate name, state, PIN), kept as evidence and shown in the
+    // Reason line of this person's next signature boxes.
+    const signer = signerFromPdf(signed);
+    const signerName = signer?.commonName || profile.full_name;
+    if (signer?.commonName)
+      await v2.from('profiles').update({ esign_name: signer.commonName }).eq('id', profile.id);
     await v2
       .from('esign_requests')
       .update({
         status: 'Signed',
         signed_at: signedAt,
-        signer_name: profile.full_name,
+        signer_name: signerName,
+        signer_certificate: signer,
         provider_status: providerStatus,
       })
       .eq('id', request.id);
@@ -283,13 +300,16 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       .update({
         esign_status: 'Signed',
         signed_at: signedAt,
-        signer_name: profile.full_name,
+        signer_name: signerName,
         signed_pdf_path: path,
       })
       .eq('id', report.id);
     await audit(profile, 'report.esigned', report.report_ref, {
       client_id: request.document_id,
       signed_pdf_sha256: await sha256(signed),
+      signer: signer
+        ? { name: signer.commonName, state: signer.state, postal_code: signer.postalCode, issuer: signer.issuer, serial: signer.serial }
+        : null,
     });
     return { status: 'Signed', signedAt };
   }
