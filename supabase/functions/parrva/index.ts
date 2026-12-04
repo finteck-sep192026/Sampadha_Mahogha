@@ -40,6 +40,21 @@ type PdcApi = keyof typeof PDC;
 const TIMEOUT_MS = 20000;
 // Identify this application honestly to PaRRVA/NSE instead of the runtime's generic client name.
 const USER_AGENT = 'Sampadha-RA-Portal/1.0 (+https://racrm.fintecindia.com)';
+// Relay errors that prove the filing never left the relay for NSE. Anything else that goes wrong
+// once the filing is on its way leaves the outcome unknown.
+const RELAY_NOTHING_SENT = new Set([
+  'upstream_connect_timeout',
+  'upstream_no_connection',
+  'unauthorized',
+  'rate_limited',
+  'invalid_json',
+  'payload_too_large',
+  'unsupported_media_type',
+  'invalid_pdc_authorization',
+  'curl_missing',
+  'not_found',
+  'method_not_allowed',
+]);
 const timedOut = (error: unknown) =>
   error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name);
 // Public keys from the PaRRVA API pack (parrva.pem and pdc_public_key.pem).
@@ -428,6 +443,11 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       409,
       'This report is being sent to CARE PaRRVA right now. Wait a minute, then open it again to see the result.',
     );
+  if (claim?.result === 'unknown')
+    throw new HttpError(
+      409,
+      'The last attempt may have reached NSE. An Admin has to check CARE PaRRVA and record what it shows before this report is sent again.',
+    );
   if (claim?.result !== 'ok') throw new HttpError(404, 'Report not found.');
   const release = () =>
     saved('the released claim', () =>
@@ -439,20 +459,31 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     );
 
   let httpStatus: number | null = null,
+    // False while signing in to PaRRVA: a failure there sent no advice anywhere.
+    sentToPdc = false,
     response: Record<string, unknown> = {},
     ok = false,
+    // The filing left this server and no answer came back: NSE may or may not have it.
+    unknown = false,
     message = '';
   try {
     const token = await parrvaToken();
     const jwe = await encryptJwe(JSON.stringify(payload), PDC_PUBLIC_KEY);
+    sentToPdc = true;
     const res = await postPdc(api, JSON.stringify([{ data: jwe }]), token);
     httpStatus = res.status;
     response = await readBody(res);
     ok = res.ok && response?.status !== 'error' && response?.success !== false;
+    // A gateway in front of PDC answering 502/503/504 says nothing about whether PDC took the filing.
+    unknown = !ok && [502, 503, 504].includes(res.status) && !parrvaMessage(response);
     message = ok
       ? 'Accepted by CARE PaRRVA'
-      : 'CARE PaRRVA rejected the submission' +
-        (parrvaMessage(response) ? ': ' + parrvaMessage(response) : ' (HTTP ' + res.status + ')');
+      : unknown
+        ? 'NSE PDC answered HTTP ' +
+          res.status +
+          ' with no result, so it is not known whether the filing was received. An Admin has to check CARE PaRRVA before it is sent again.'
+        : 'CARE PaRRVA rejected the submission' +
+          (parrvaMessage(response) ? ': ' + parrvaMessage(response) : ' (HTTP ' + res.status + ')');
   } catch (error) {
     message =
       error instanceof HttpError
@@ -464,6 +495,16 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
           : timedOut(error)
             ? 'NSE PDC did not answer within 20 seconds. Ask CARE PaRRVA to confirm this server can reach the PDC API.'
             : 'Could not reach CARE PaRRVA.';
+    // Once the filing is on its way, only proof that it was never delivered makes this a plain
+    // failure: an error of our own, or the relay saying it did not connect or refused the call.
+    // A timeout, a broken connection or an unreadable answer leaves the outcome unknown.
+    unknown =
+      sentToPdc &&
+      !(error instanceof HttpError) &&
+      !(error instanceof RelayError && RELAY_NOTHING_SENT.has(error.code));
+    if (unknown)
+      message =
+        'No answer came back from NSE PDC, so it is not known whether the filing was received. An Admin has to check CARE PaRRVA before it is sent again.';
     response = { error: message };
     if (error instanceof HttpError && error.status === 503) {
       // Not set up on this server: nothing was sent, so the report goes back to how it was.
@@ -494,6 +535,7 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
         parrva_submitted_at: ok ? submittedAt : null,
         parrva_message: message.slice(0, 500),
         parrva_claimed_at: null,
+        parrva_outcome_unknown: unknown,
       })
       .eq('id', report.id),
   );
@@ -501,7 +543,7 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     v2.from('audit_log').insert({
       actor_id: profile.id,
       actor_login: profile.login_id,
-      action: ok ? 'report.parrva_submitted' : 'report.parrva_failed',
+      action: ok ? 'report.parrva_submitted' : unknown ? 'report.parrva_unknown' : 'report.parrva_failed',
       entity: 'research_report',
       entity_ref: report.report_ref,
       detail: { api, ...counts, http_status: httpStatus },

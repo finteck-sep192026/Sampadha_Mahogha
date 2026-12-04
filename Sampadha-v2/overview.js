@@ -24,6 +24,12 @@ const AUDIT_LABELS = {
   'report.attachment': 'Attachment added to a report',
   'report.parrva_submitted': 'Report sent to CARE PaRRVA',
   'report.parrva_failed': 'CARE PaRRVA submission failed',
+  'report.parrva_unknown': 'CARE PaRRVA submission: outcome unknown',
+  'report.parrva_resolved': 'CARE PaRRVA outcome recorded by Admin',
+  'report.replace_started': 'Report PDF replacement started',
+  'report.approval_cleared': 'Report approval cleared',
+    'report.replace_cancelled': 'Report PDF replacement cancelled',
+  'settings.terms_required': 'Signed agreement before research switched on or off',
   'position.exit': 'Position closed (in part or in full)',
   'application.submitted': 'Client application submitted',
   'application.approved': 'Client application approved',
@@ -145,7 +151,10 @@ function adminOverview() {
 function clientOverview() {
   const uid = state.user.uid,
     unread = clientAlerts.filter((x) => x.unread).length,
-    received = (state.ws?.reports || []).filter((r) => r.recipients.includes(uid)).length,
+    // Withdrawn reports are not counted; signed and not-yet-signed are told apart.
+    mine = (state.ws?.reports || []).filter((r) => r.recipients.includes(uid) && !r.voided),
+    received = mine.length,
+    signedCount = mine.filter((r) => r.esignStatus === 'Signed').length,
     rp = latestRiskProfile(uid),
     agreement = documentsFor(uid).some((d) => d.kind === 'Client agreement' && d.status === 'Signed'),
     kyc = /^verified/i.test(state.user.kyc || ''),
@@ -154,7 +163,15 @@ function clientOverview() {
     greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   return `<section class="client-welcome card"><div><p class="overline">Your account</p><h3>${greeting}, ${esc(state.user.person.split(' ')[0])}</h3><p>Your research, alerts and account in one place.</p></div>${unread ? `<button class="btn primary" data-go="notifications">View ${unread} new alert${unread > 1 ? 's' : ''}</button>` : ''}</section>${statCards([
     ['Unread alerts', String(unread), 'In the portal and by email'],
-    ['Reports received', String(received), 'Signed research sent to you'],
+    [
+      'Reports received',
+      String(received),
+      !received
+        ? 'Research sent to you'
+        : signedCount === received
+          ? 'Signed research sent to you'
+          : `${signedCount} signed · ${received - signedCount} not signed yet`,
+    ],
     ['Cash ideas', String(cashRecommendations.length), 'Telugu Titans to Micro Cap'],
     ['Multi updates', String(multiRecommendations.length), 'Bronze to Rhodium'],
   ])}<section class="grid-2"><article class="card panel"><div class="panel-head"><div><h3>Your checklist</h3><p>${done === 3 ? 'All done. Thank you.' : `${done} of 3 done`}</p></div><button class="btn secondary" data-go="compliance">Open</button></div><div class="compliance-checklist single">${tick(Boolean(rp), 'Risk profile', rp ? rp.category : 'Answer nine questions')}${tick(agreement, 'Client agreement', agreement ? 'Signed' : 'Sign it with Aadhaar eSign')}${tick(kyc, 'KYC', state.user.kyc)}</div></article><article class="card panel"><div class="panel-head"><div><h3>Latest notifications</h3><p>The three most recent</p></div><button class="btn secondary" data-go="notifications">View all</button></div>${alertRows(clientAlerts.slice(0, 3))}</article></section>`;

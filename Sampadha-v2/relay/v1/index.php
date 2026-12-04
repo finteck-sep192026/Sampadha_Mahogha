@@ -83,7 +83,8 @@ function within_rate_limit(): bool
     return $allowed;
 }
 
-// HTTPS only, no redirects. Returns [status (0 = no answer), content type, body, error, curl errno].
+// HTTPS only, no redirects. Returns [status (0 = no answer), content type, body, error, curl errno,
+// seconds until the secure connection was ready (0 = it never was)].
 function call(string $url, ?string $body, array $headers, int $timeout): array
 {
     $curl = curl_init($url);
@@ -107,6 +108,8 @@ function call(string $url, ?string $body, array $headers, int $timeout): array
         $answer === false ? '' : (string) $answer,
         curl_error($curl),
         curl_errno($curl),
+        // 0 when the secure connection was never completed: nothing can have been delivered.
+        (float) curl_getinfo($curl, CURLINFO_APPCONNECT_TIME),
     ];
     curl_close($curl);
     return $result;
@@ -169,7 +172,7 @@ if ($token !== '') {
 }
 
 $started = microtime(true);
-[$status, $type, $answer, $error, $errno] = call(PDC_URLS[$route], $body, $headers, UPSTREAM_TIMEOUT);
+[$status, $type, $answer, $error, $errno, $connected] = call(PDC_URLS[$route], $body, $headers, UPSTREAM_TIMEOUT);
 error_log(sprintf(
     'sampadha pdc-relay: route=%s status=%s ms=%d error=%s',
     $route,
@@ -178,10 +181,17 @@ error_log(sprintf(
     $error ?: '-'
 ));
 if ($status === 0) {
+    // The caller treats the two differently: after a connection the filing may have been received.
+    if ($errno === CURLE_OPERATION_TIMEDOUT && $connected <= 0) {
+        fail(504, 'upstream_connect_timeout', 'Could not connect to NSE PDC within 10 seconds, so nothing was sent. Ask CARE PaRRVA / NSE to whitelist the relay IP.');
+    }
     if ($errno === CURLE_OPERATION_TIMEDOUT) {
         fail(504, 'upstream_timeout', 'NSE PDC did not answer within ' . UPSTREAM_TIMEOUT . ' seconds.');
     }
-    fail(502, 'upstream_unreachable', 'Could not reach NSE PDC: ' . $error);
+    if ($connected <= 0) {
+        fail(502, 'upstream_no_connection', 'Could not connect to NSE PDC, so nothing was sent: ' . $error);
+    }
+    fail(502, 'upstream_unreachable', 'The connection to NSE PDC broke before it answered: ' . $error);
 }
 http_response_code($status);
 header('Content-Type: ' . ($type ?: 'application/octet-stream'));

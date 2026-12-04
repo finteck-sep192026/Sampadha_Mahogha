@@ -12,7 +12,7 @@ const check = (ws, key, now = NOW) =>
 
 test('with no data every check is OK', () => {
   const all = JSON.parse(JSON.stringify(site.get('healthChecks')({}, NOW)));
-  assert.equal(all.length, 7);
+  assert.equal(all.length, 8);
   assert.ok(all.every((c) => c.state === 'ok'));
   assert.equal(site.get('healthWorst')(all), 'ok');
 });
@@ -21,6 +21,14 @@ test('a failed email in the last week is a problem; an older one is not', () => 
   assert.equal(check({ mails: [{ status: 'Failed', sentAt: ago(60), subject: 'S', note: 'bounced' }] }, 'mail-failed').state, 'bad');
   assert.match(check({ mails: [{ status: 'Failed', sentAt: ago(60), subject: 'S', note: 'bounced' }] }, 'mail-failed').detail, /1 email failed.*bounced/);
   assert.equal(check({ mails: [{ status: 'Failed', sentAt: ago(8 * 1440), subject: 'S' }] }, 'mail-failed').state, 'ok');
+});
+
+test('a PDF replacement left open for more than 15 minutes is a problem', () => {
+  const open = (minutes) => ({ reports: [{ ref: 'RPT-2', replacing: true, replacingSince: ago(minutes), createdAt: ago(9000) }] });
+  assert.equal(check(open(5), 'replace').state, 'ok');
+  assert.equal(check(open(20), 'replace').state, 'bad');
+  assert.match(check(open(20), 'replace').detail, /1 report has a PDF replacement.*RPT-2/);
+  assert.equal(check({ reports: [{ ...open(20).reports[0], voided: true }] }, 'replace').state, 'ok');
 });
 
 test('an email queued for 3 minutes is normal, for 11 minutes is stuck', () => {
@@ -52,6 +60,10 @@ test('PaRRVA: a failed filing is a warning, a stuck one a problem, a withdrawn r
   assert.equal(check({ reports: [report({ parrvaStatus: 'Submitting', createdAt: ago(5) })] }, 'parrva').state, 'ok');
   assert.equal(check({ reports: [report({ parrvaStatus: 'Failed', voided: true })] }, 'parrva').state, 'ok');
   assert.equal(check({ reports: [report({ parrvaStatus: 'Failed', createdAt: ago(40 * 1440) })] }, 'parrva').state, 'ok');
+  // A filing that may have reached NSE needs an Admin, however old the report is.
+  const unknown = check({ reports: [report({ ref: 'RPT-1', parrvaStatus: 'Failed', parrvaUnknown: true, createdAt: ago(40 * 1440) })] }, 'parrva');
+  assert.equal(unknown.state, 'bad');
+  assert.match(unknown.detail, /1 filing may or may not have reached NSE \(RPT-1\)/);
 });
 
 test('a signature requested over a day ago is a warning', () => {

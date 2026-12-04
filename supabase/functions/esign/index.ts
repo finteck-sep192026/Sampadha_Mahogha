@@ -142,7 +142,7 @@ async function ownedReport(profile: { id: string; role: string }, reportId: unkn
     throw new HttpError(400, 'Unknown report.');
   const { data: report } = await v2
     .from('research_reports')
-    .select('id, report_ref, title, author_id, esign_status, signed_at')
+    .select('id, report_ref, title, author_id, esign_status, signed_at, replacing')
     .eq('id', reportId)
     .maybeSingle();
   if (!report || (profile.role !== 'admin' && report.author_id !== profile.id))
@@ -168,6 +168,9 @@ const audit = (
 async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<string, unknown>) {
   const report = await ownedReport(profile, body.reportId);
   if (report.esign_status === 'Signed') throw new HttpError(409, 'This report is already signed.');
+  // The stored PDF may be half way through being replaced: nothing is signed until that is finished.
+  if (report.replacing)
+    throw new HttpError(409, "This report's PDF is being replaced. Finish the replacement before it is signed.");
   const mobile = normaliseMobile(body.mobile);
   const returnUrl = allowedReturnUrl(body.returnUrl);
 
@@ -265,7 +268,15 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
     provider_status: { status: 'initiated' },
   });
   if (insertError) throw new HttpError(500, insertError.message);
-  await v2.from('research_reports').update({ esign_status: 'Requested' }).eq('id', report.id);
+  // The database refuses this while the report's PDF is being replaced.
+  const { error: requestedError } = await v2
+    .from('research_reports')
+    .update({ esign_status: 'Requested' })
+    .eq('id', report.id);
+  if (requestedError) {
+    await v2.from('esign_requests').update({ status: 'Expired' }).eq('document_id', session.client_id);
+    throw new HttpError(409, requestedError.message);
+  }
   await audit(profile, 'report.esign_requested', report.report_ref, {
     client_id: session.client_id,
     pdf_sha256: hash,
@@ -277,9 +288,11 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
 async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<string, unknown>) {
   const report = await ownedReport(profile, body.reportId);
   if (report.esign_status === 'Signed') return { status: 'Signed', signedAt: report.signed_at };
+  if (report.replacing)
+    throw new HttpError(409, "This report's PDF is being replaced. Finish the replacement before it is signed.");
   const { data: request } = await v2
     .from('esign_requests')
-    .select('id, document_id')
+    .select('id, document_id, requested_by')
     .eq('report_id', report.id)
     .eq('status', 'Requested')
     .order('requested_at', { ascending: false })
@@ -316,8 +329,13 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     // Reason line of this person's next signature boxes.
     const signer = signerFromPdf(signed);
     const signerName = signer?.commonName || profile.full_name;
+    // Saved on the person who signed (who asked for this signature), not on whoever pressed
+    // "Check signing status": an Admin confirming an analyst's signature is not the signer.
     if (signer?.commonName)
-      await v2.from('profiles').update({ esign_name: signer.commonName }).eq('id', profile.id);
+      await v2
+        .from('profiles')
+        .update({ esign_name: signer.commonName })
+        .eq('id', request.requested_by ?? profile.id);
     await v2
       .from('esign_requests')
       .update({
@@ -331,7 +349,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
         ...provider,
       })
       .eq('id', request.id);
-    await v2
+    const { error: signedError } = await v2
       .from('research_reports')
       .update({
         esign_status: 'Signed',
@@ -340,6 +358,9 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
         signed_pdf_path: path,
       })
       .eq('id', report.id);
+    // Refused by the database (the PDF is being replaced, or the report was withdrawn): the
+    // report is not signed, and saying so beats reporting a signature it does not have.
+    if (signedError) throw new HttpError(409, signedError.message);
     await audit(profile, 'report.esigned', report.report_ref, {
       client_id: request.document_id,
       signed_pdf_sha256: signedHash,

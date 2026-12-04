@@ -10,7 +10,13 @@ function reportDeliveryCard(r) {
     '"><div class="panel-head"><div><h3>Client delivery</h3><p>Which clients this report reached. Read receipts are not tracked.</p></div><span class="badge">' +
     r.recipients.length +
     (r.recipients.length === 1 ? ' client' : ' clients') +
-    '</span></div><div data-delivery-table><p class="muted">Loading…</p></div><h4>Replace report PDF</h4><p class="research-notice">Clients get the new PDF and a notice, and the old PDF is kept. The recommendations stay as they are, no new broker order goes out and a CARE PaRRVA filing does not change. The report must be eSigned again.</p><form data-report-replace="' +
+    '</span></div><div data-delivery-table><p class="muted">Loading…</p></div><h4>Replace report PDF</h4><p class="research-notice">Clients get the new PDF and a notice (once an Admin approves it, while second-person approval is on), and the old PDF is kept. The recommendations stay as they are, no new broker order goes out and a CARE PaRRVA filing does not change. The report must be eSigned again.</p>' +
+    (r.replacing
+      ? '<p class="research-notice">A replacement of this PDF was started and not finished. Until it is finished or cancelled the report cannot be signed or approved. Choose the new PDF below to finish it, or <button type="button" class="btn secondary" data-replace-cancel="' +
+        r.id +
+        '">Cancel the replacement</button></p>'
+      : '') +
+    '<form data-report-replace="' +
     r.id +
     '"><div class="form-grid"><label class="field">New PDF *<input name="pdf" type="file" accept="application/pdf,.pdf" required></label><label class="field">Reason *<input name="reason" required minlength="5" maxlength="300" placeholder="What changed"></label></div><div class="actions"><button class="btn secondary">Replace PDF</button></div><p class="research-message" role="status"></p></form></article>'
   );
@@ -60,6 +66,21 @@ new MutationObserver(() => {
   });
 }).observe(document.querySelector('#content'), { childList: true, subtree: true });
 
+document.querySelector('#content').addEventListener('click', async (event) => {
+  const cancel = event.target.closest('[data-replace-cancel]');
+  if (!cancel) return;
+  cancel.disabled = true;
+  try {
+    await Api.cancelReportReplacement(cancel.dataset.replaceCancel);
+    await refreshWorkspace();
+    show(state.page);
+    toast('Replacement cancelled. The report is as it was.');
+  } catch (error) {
+    cancel.disabled = false;
+    toast(error.message);
+  }
+});
+
 document.querySelector('#content').addEventListener('submit', async (event) => {
   const form = event.target;
   if (!form.matches('[data-report-replace]')) return;
@@ -82,7 +103,11 @@ document.querySelector('#content').addEventListener('submit', async (event) => {
     );
     await refreshWorkspace();
     show(state.page);
-    toast('Report replaced for ' + result.clients + (result.clients === 1 ? ' client' : ' clients'));
+    toast(
+      result.awaiting_approval
+        ? 'Report replaced. Clients will see the new PDF and be told once an Admin approves it.'
+        : 'Report replaced for ' + result.clients + (result.clients === 1 ? ' client' : ' clients'),
+    );
   } catch (error) {
     message.textContent = error.message;
     button.disabled = false;

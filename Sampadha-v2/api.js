@@ -310,6 +310,14 @@
     parrvaStatus: r.parrva_status,
     parrvaSubmitted: r.parrva_submitted_at ? stamp(r.parrva_submitted_at, true) + ' IST' : '',
     parrvaMessage: r.parrva_message || '',
+    // The last filing may have reached NSE: an Admin has to check before it is sent again.
+    parrvaUnknown: r.parrva_outcome_unknown === true,
+    // A PDF replacement that was started and not finished yet (and when it was started).
+    replacing: r.replacing === true,
+    replacingSince: r.replacing_since || null,
+    // A replaced PDF whose clients have not been told: with approval on, it waits for an Admin.
+    replacementUntold: r.replacement_untold === true,
+    replacedBy: r.replacement_by || null,
     signed: r.signed_at ? stamp(r.signed_at, true) + ' IST' : '',
     signerName: r.signer_name || '',
     signedPdfPath: r.signed_pdf_path,
@@ -645,8 +653,25 @@
   const voidReport = withMail((reportId, reason) =>
     rpc('void_research_report', { p_report_id: reportId, p_reason: reason }),
   );
-  const approveReport = (reportId) => rpc('approve_research_report', { p_report_id: reportId });
-  const setApprovalRequired = (on) => rpc('set_report_approval_required', { p_on: on });
+  // The version and the PDF's last-changed time say which file the Admin read: approval is
+  // refused if it was replaced or changed meanwhile.
+  const approveReport = withMail((reportId, pdfVersion, pdfStamp) =>
+    rpc('approve_research_report', {
+      p_report_id: reportId,
+      p_pdf_version: pdfVersion,
+      p_preview_at: pdfStamp,
+    }),
+  );
+  // When the report's stored PDF was last changed (null: none stored).
+  const reportPdfStamp = (reportId) => rpc('report_pdf_stamp', { p_report_id: reportId });
+  // No research to a client without a signed agreement (Admin switch), and who it stops.
+  const termsGateStatus = () => rpc('terms_gate_status');
+  const setTermsRequired = (on) => rpc('set_terms_required', { p_on: on });
+  // Admin records what CARE PaRRVA shows for a filing whose outcome was unknown.
+  const resolveParrvaOutcome = (reportId, received, note) =>
+    rpc('resolve_parrva_outcome', { p_report_id: reportId, p_received: received, p_note: note });
+  // Switching it off releases replaced PDFs that were waiting, and their clients are emailed.
+  const setApprovalRequired = withMail((on) => rpc('set_report_approval_required', { p_on: on }));
   const setReportSupersedes = (reportId, oldReportId) =>
     rpc('set_report_supersedes', { p_report_id: reportId, p_old_report_id: oldReportId || null });
   const setSubscriptionEnd = (loginId, endsOn, reason) =>
@@ -836,7 +861,23 @@
   }
   const uploadPreviewPdf = (reportId, blob) =>
     upload(`${reportId}/preview.pdf`, blob, 'application/pdf');
-  const downloadFile = async (path) => must(await sb.storage.from(BUCKET).download(path));
+  // Stored files are opened inside the portal, so the browser is told what a file is from its
+  // first bytes, never from the type it was uploaded with: a PDF, a PNG or a JPEG is shown, and
+  // anything else (an SVG or a web page dressed up as a document) is only ever a download.
+  async function safeBlob(blob) {
+    const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer()),
+      starts = (...bytes) => bytes.every((b, i) => head[i] === b),
+      type = starts(0x25, 0x50, 0x44, 0x46)
+        ? 'application/pdf'
+        : starts(0x89, 0x50, 0x4e, 0x47)
+          ? 'image/png'
+          : starts(0xff, 0xd8, 0xff)
+            ? 'image/jpeg'
+            : 'application/octet-stream';
+    return new Blob([blob], { type });
+  }
+  const downloadFile = async (path) =>
+    safeBlob(must(await sb.storage.from(BUCKET).download(path)));
 
   // ───────────── weekly contract master (Uploads page → Multi Segment Quick input) ─────────────
   // Newest first; the first entry is the master Quick input uses. At most 50 per call.
@@ -875,12 +916,28 @@
   // Archive the current PDF, put the new one in place, then tell the clients. If a step fails the
   // report stays open for replacing, so pressing Replace again carries on.
   const replaceReportPdf = withMail(async (reportId, file, reason) => {
-    const { version, source } = await rpc('begin_report_replacement', { p_report_id: reportId }),
-      { error } = await sb.storage.from(BUCKET).copy(source, `${reportId}/archive/v${version}.pdf`);
-    if (error && !/exists/i.test(error.message)) throw new Error(error.message);
-    await upload(`${reportId}/preview.pdf`, file, 'application/pdf');
-    return rpc('finish_report_replacement', { p_report_id: reportId, p_reason: reason });
+    const begun = await rpc('begin_report_replacement', { p_report_id: reportId }),
+      archive = begun.archive || `${reportId}/archive/v${begun.version}.pdf`,
+      // Closes the report again if the PDF was not changed. If it was, the database refuses and
+      // the report stays open, so pressing Replace again finishes it.
+      closeAgain = () => rpc('cancel_report_replacement', { p_report_id: reportId }).catch(() => {}),
+      { error } = await sb.storage.from(BUCKET).copy(begun.source, archive);
+    if (error && !/exists/i.test(error.message)) {
+      await closeAgain();
+      throw new Error(error.message);
+    }
+    try {
+      await upload(`${reportId}/preview.pdf`, file, 'application/pdf');
+      return await rpc('finish_report_replacement', { p_report_id: reportId, p_reason: reason });
+    } catch (failure) {
+      await closeAgain();
+      throw failure;
+    }
   });
+
+  // Closes a replacement that was started and not finished (refused once the PDF was changed).
+  const cancelReportReplacement = (reportId) =>
+    rpc('cancel_report_replacement', { p_report_id: reportId });
 
   // ───────────── Cash working files (Uploads page) ─────────────
   const listCashFiles = async () =>
@@ -966,6 +1023,9 @@
     voidReport,
     setReportSupersedes,
     approveReport,
+    termsGateStatus,
+    setTermsRequired,
+    resolveParrvaOutcome,
     setApprovalRequired,
     createDraft,
     sendReport,
@@ -980,6 +1040,8 @@
     saveProductPrices,
     reportDeliveryStatus,
     replaceReportPdf,
+    cancelReportReplacement,
+    reportPdfStamp,
     revokeBrokerEmail,
     clientGmail,
     mailerStatus,

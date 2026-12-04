@@ -596,6 +596,15 @@ function cashParrvaChoice(report) {
       cashEscape(report.parrvaSubmitted) +
       '.</p>'
     );
+  // The last filing may have reached NSE: no resend until an Admin records what CARE PaRRVA shows.
+  if (report.parrvaUnknown)
+    return (
+      '<div class="research-parrva"><p class="research-message research-error"><strong>CARE PaRRVA: outcome unknown.</strong> ' +
+      cashEscape(report.parrvaMessage) +
+      '</p>' +
+      (typeof parrvaResolveControls === 'function' ? parrvaResolveControls(report) : '') +
+      '</div>'
+    );
   const { portfolios, text: problem } = cashParrvaProblem(report);
   return (
     '<div class="research-parrva"><label class="research-check"><input type="checkbox" name="parrva"' +
@@ -699,7 +708,7 @@ function cashStrategyPage() {
 const cashPdfBlob = (report) =>
   report.esignStatus === 'Signed'
     ? Api.downloadFile(report.signedPdfPath)
-    : cashHasStoredPdf(report)
+    : cashHasStoredPdf(report) || report.approved
       ? Api.downloadFile(report.id + '/preview.pdf')
       : cashCreatePdfBlob(report);
 function cashReleasePdf() {
@@ -812,8 +821,8 @@ async function cashStartSign(report, form) {
   try {
     sendPlanSave(report.id, sendPlan);
     status.textContent = 'Preparing the PDF for signing...';
-    // An uploaded PDF is already the file to sign.
-    if (!cashHasStoredPdf(report))
+    // An uploaded PDF is already the file to sign; so is the stored PDF of an approved report.
+    if (!cashHasStoredPdf(report) && !report.approved)
       await Api.uploadPreviewPdf(report.id, await cashCreatePdfBlob(report));
     status.textContent = 'Opening the eSign page...';
     const returnUrl = new URL(

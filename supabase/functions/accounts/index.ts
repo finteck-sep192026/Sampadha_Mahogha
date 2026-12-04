@@ -304,7 +304,13 @@ Deno.serve(async (req) => {
       const p = await profileByLogin(body.loginId);
       if (p.id === who.id) throw new HttpError(409, 'You cannot turn off your own access.');
       const active = body.active === true;
-      await v2.from('profiles').update({ is_active: active }).eq('id', p.id);
+      // Recorded and reported only once it is true: "access off" that did not happen is worse
+      // than an error.
+      const { error: switchError } = await v2.from('profiles').update({ is_active: active }).eq('id', p.id);
+      if (switchError) {
+        console.error('accounts: set-active failed', switchError);
+        throw new HttpError(500, 'Could not change this account. Nothing was changed: try again.');
+      }
       await audit(who, active ? 'account.enabled' : 'account.disabled', p.login_id, {});
       return reply(200, { loginId: p.login_id, active });
     }
