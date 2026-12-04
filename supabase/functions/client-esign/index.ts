@@ -11,6 +11,8 @@
 // Only this function (service role) can mark a document signed. Secrets as for the esign function:
 //   FINANALYZ_API_KEY (required), ESIGN_RETURN_ORIGINS (optional)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+
+const TRACK_LOCATION = (Deno.env.get('ESIGN_TRACK_LOCATION') ?? 'true').trim().toLowerCase() !== 'false';
 import { pdfPages } from '../_shared/pdf-pages.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
@@ -184,7 +186,9 @@ async function start(profile: Profile, body: Record<string, unknown>) {
         accept_selfie: false,
         allow_selfie_upload: false,
         accept_virtual_sign: false,
-        track_location: false,
+        // The signer's location at signing (their browser asks for permission on the eSign page).
+        // On by default; Edge Function secret ESIGN_TRACK_LOCATION=false turns it off.
+        track_location: TRACK_LOCATION,
         positions,
       },
       prefill_options: {

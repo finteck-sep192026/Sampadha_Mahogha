@@ -257,6 +257,7 @@ const SampadhaVerify = (() => {
         range,
         cms,
         reason: pdfString(dict, 'Reason'),
+        location: pdfString(dict, 'Location'),
         pdfTime: pdfString(dict, 'M'),
         wholeFile: range[0] === 0 && range[2] + range[3] === bytes.length,
       });
@@ -323,6 +324,7 @@ const SampadhaVerify = (() => {
   async function checkSignature(bytes, sig) {
     const out = {
       reason: sig.reason,
+      location: sig.location,
       wholeFile: sig.wholeFile,
       fileUnchanged: null,
       signatureValid: null,
@@ -521,6 +523,7 @@ const SampadhaVerify = (() => {
         ['State / PIN code', [s.signer?.state, s.signer?.postalCode].filter(Boolean).join(' ')],
         ['Signed at', when(s.signedAt)],
         ['Reason', s.reason],
+        ['Location', s.location],
         ['Certificate chain', s.chain.join(' → ')],
         [
           'File unchanged since signing',
