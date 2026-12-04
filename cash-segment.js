@@ -408,7 +408,6 @@ function cashPdfPanel(report) {
     '</p></div><div class="cash-report-actions"><button type="button" class="btn secondary" data-cash-download="' +
     report.id +
     '">Download PDF</button>' +
-    (typeof reportVerifyButton === 'function' ? reportVerifyButton(report) : '') +
     '</div></div><p id="cashPdfStatus" class="research-message" role="status">Generating PDF preview...</p><iframe id="cashPdfViewer" data-report="' +
     report.id +
     '" title="' +

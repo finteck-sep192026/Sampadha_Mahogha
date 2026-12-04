@@ -1084,7 +1084,6 @@ function researchHistory() {
           '</button> <button type="button" class="btn secondary" data-research-pdf="' +
           r.id +
           '">Download PDF</button>' +
-          (typeof reportVerifyButton === 'function' ? reportVerifyButton(r) : '') +
           (typeof reportWithdrawButton === 'function' ? reportWithdrawButton(r) : '') +
           '</td></tr>',
       )
@@ -1474,7 +1473,6 @@ function researchPdfPanel(r) {
     '</p></div><div class="cash-report-actions"><button type="button" class="btn secondary" data-research-pdf="' +
     r.id +
     '">Download PDF</button>' +
-    (typeof reportVerifyButton === 'function' ? reportVerifyButton(r) : '') +
     '</div></div><p id="researchPdfStatus" class="research-message" role="status">Generating PDF preview...</p><iframe id="researchPdfViewer" data-report="' +
     r.id +
     '" title="' +
