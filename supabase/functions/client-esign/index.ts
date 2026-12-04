@@ -13,6 +13,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pdfPages } from '../_shared/pdf-pages.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
+import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 
 const BUCKET = 'v2-research';
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -259,6 +260,8 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
       .select('full_name')
       .eq('id', doc.client_id)
       .maybeSingle();
+    // FinAnalyz's full replies, the signed file's name and NSDL's transaction number (evidence).
+    const provider = providerRecord(state, download);
     const signedAt = new Date().toISOString();
     const signedHash = await sha256(signed);
     await v2
@@ -270,11 +273,14 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
         signed_sha256: signedHash,
         signer_name: client?.full_name ?? null,
         provider_status: providerStatus,
+        ...provider,
       })
       .eq('id', doc.id);
     await audit(profile, 'document.esigned', doc.doc_ref, {
       provider_document_id: doc.provider_document_id,
       signed_pdf_sha256: signedHash,
+      nsdl_transaction: provider.nsdl_transaction,
+      provider_file_name: provider.provider_file_name,
     });
     return { status: 'Signed', signedAt };
   }
@@ -282,7 +288,11 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
   if (state?.esign_error) {
     await v2
       .from('client_documents')
-      .update({ status: 'Awaiting signature', provider_status: providerStatus })
+      .update({
+        status: 'Awaiting signature',
+        provider_status: providerStatus,
+        provider_reply: sanitiseReply({ status: state }),
+      })
       .eq('id', doc.id);
     return {
       status: 'Awaiting signature',
@@ -293,7 +303,10 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
     };
   }
 
-  await v2.from('client_documents').update({ provider_status: providerStatus }).eq('id', doc.id);
+  await v2
+    .from('client_documents')
+    .update({ provider_status: providerStatus, provider_reply: sanitiseReply({ status: state }) })
+    .eq('id', doc.id);
   return { status: 'Signing' };
 }
 

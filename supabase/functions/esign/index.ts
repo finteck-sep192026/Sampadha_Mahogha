@@ -14,6 +14,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { pdfPages } from '../_shared/pdf-pages.ts';
 import { signerFromPdf } from '../_shared/esign-cert.ts';
+import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
 
 const BUCKET = 'v2-research';
@@ -278,6 +279,8 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       .from(BUCKET)
       .upload(path, signed, { contentType: 'application/pdf', upsert: true });
     if (uploadError) throw new HttpError(500, uploadError.message);
+    // FinAnalyz's full replies, the signed file's name and NSDL's transaction number (evidence).
+    const provider = providerRecord(state, download);
     const signedAt = new Date().toISOString();
     // The signer as on Aadhaar (certificate name, state, PIN), kept as evidence and shown in the
     // Reason line of this person's next signature boxes.
@@ -293,6 +296,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
         signer_name: signerName,
         signer_certificate: signer,
         provider_status: providerStatus,
+        ...provider,
       })
       .eq('id', request.id);
     await v2
@@ -307,6 +311,8 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     await audit(profile, 'report.esigned', report.report_ref, {
       client_id: request.document_id,
       signed_pdf_sha256: await sha256(signed),
+      nsdl_transaction: provider.nsdl_transaction,
+      provider_file_name: provider.provider_file_name,
       signer: signer
         ? { name: signer.commonName, state: signer.state, postal_code: signer.postalCode, issuer: signer.issuer, serial: signer.serial }
         : null,
@@ -317,7 +323,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
   if (state?.esign_error) {
     await v2
       .from('esign_requests')
-      .update({ status: 'Failed', provider_status: providerStatus })
+      .update({ status: 'Failed', provider_status: providerStatus, provider_reply: sanitiseReply({ status: state }) })
       .eq('id', request.id);
     await v2.from('research_reports').update({ esign_status: 'Unsigned' }).eq('id', report.id);
     return {
@@ -329,7 +335,10 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     };
   }
 
-  await v2.from('esign_requests').update({ provider_status: providerStatus }).eq('id', request.id);
+  await v2
+    .from('esign_requests')
+    .update({ provider_status: providerStatus, provider_reply: sanitiseReply({ status: state }) })
+    .eq('id', request.id);
   return { status: 'Requested' };
 }
 
