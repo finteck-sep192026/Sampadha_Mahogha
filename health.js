@@ -59,13 +59,16 @@ function healthChecks(ws, now) {
   });
 
   const live = (ws.reports || []).filter((r) => !r.voided),
-    parrvaFailed = live.filter((r) => r.parrvaStatus === 'Failed' && recent(r.createdAt, 30)),
+    parrvaUnknown = live.filter((r) => r.parrvaUnknown),
+    parrvaFailed = live.filter((r) => r.parrvaStatus === 'Failed' && !r.parrvaUnknown && recent(r.createdAt, 30)),
     parrvaStuck = live.filter((r) => r.parrvaStatus === 'Submitting' && age(r.createdAt) > 15 * HEALTH_MINUTE);
   checks.push({
     key: 'parrva',
     name: 'CARE PaRRVA filings',
-    state: parrvaStuck.length ? 'bad' : parrvaFailed.length ? 'warn' : 'ok',
-    detail: parrvaStuck.length
+    state: parrvaStuck.length || parrvaUnknown.length ? 'bad' : parrvaFailed.length ? 'warn' : 'ok',
+    detail: parrvaUnknown.length
+      ? `${healthCount(parrvaUnknown.length, 'filing', 'filings')} may or may not have reached NSE (${parrvaUnknown.map((r) => r.ref).join(', ')}). Check CARE PaRRVA, then open the report and record what it shows.`
+      : parrvaStuck.length
       ? `${healthCount(parrvaStuck.length, 'report is', 'reports are')} stuck in “Submitting”.`
       : parrvaFailed.length
         ? `${healthCount(parrvaFailed.length, 'report', 'reports')} created in the last 30 days failed to file. Open the report to see NSE’s message.`
@@ -82,6 +85,18 @@ function healthChecks(ws, now) {
       ? `${healthCount(signing.length, 'report has', 'reports have')} had a signature requested for more than a day without being signed.`
       : 'No signature has been pending more than a day.',
     page: 'multiReports',
+  });
+
+  // A replacement left open: its clients cannot open the unsigned PDF until it is finished.
+  const replacing = live.filter((r) => r.replacing && age(r.replacingSince || r.createdAt) > 15 * HEALTH_MINUTE);
+  checks.push({
+    key: 'replace',
+    name: 'PDF replacements',
+    state: replacing.length ? 'bad' : 'ok',
+    detail: replacing.length
+      ? `${healthCount(replacing.length, 'report has', 'reports have')} a PDF replacement that was started and not finished (${replacing.map((r) => r.ref).join(', ')}). It cannot be signed meanwhile, and if the new PDF was uploaded clients cannot open it. Open the report: replace the PDF again, or cancel the replacement.`
+      : 'No PDF replacement has been left unfinished.',
+    page: 'researchOrders',
   });
 
   const gmail = (ws.compliance || []).filter((c) => c.is_active && c.broker_email_status === 'Gmail not connected');

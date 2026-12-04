@@ -262,13 +262,38 @@ const plans = () =>
     .join('')}</section>${state.role === 'admin' ? productPricesCard() : ''}`;
 const productPricesCard = () =>
   `<article class="card panel"><div class="panel-head"><div><h3>Product prices</h3><p>Annual price for each product, shown beside it on the Add client form. Leave blank until a price is set.</p></div></div><form id="productPricesForm"><div class="form-grid three">${(state.ws?.productPrices || []).map((p) => `<label class="field">${esc(p.product)} <small>· ${esc(p.segment)}</small><input name="${esc(p.product)}" type="number" min="0" step="1" value="${p.price_annual ?? ''}" placeholder="₹ per year"></label>`).join('')}</div><div class="actions"><button class="btn primary">Save prices</button></div></form></article>`;
+// The PAN is shown masked until the person asks for it: a screen is often seen by others.
+const panCell = (pan) =>
+  /^[A-Z0-9]{10}$/i.test(pan || '')
+    ? `<span data-pan="${esc(pan)}">${esc(pan.slice(0, 5))}••••${esc(pan.slice(-1))}</span> <button type="button" class="btn secondary pan-toggle" data-pan-toggle aria-pressed="false">Show</button>`
+    : esc(pan);
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-pan-toggle]');
+  if (!button) return;
+  const cell = button.previousElementSibling,
+    pan = cell.dataset.pan,
+    shown = button.getAttribute('aria-pressed') === 'true';
+  cell.textContent = shown ? pan.slice(0, 5) + '••••' + pan.slice(-1) : pan;
+  button.setAttribute('aria-pressed', String(!shown));
+  button.textContent = shown ? 'Show' : 'Hide';
+});
+// A client's risk level first comes from their application form. Until they answer the risk
+// questionnaire (Compliance), say so, so the profile and the checklist do not contradict each other.
+const riskSourceNote = () =>
+  state.role === 'client' &&
+  typeof latestRiskProfile === 'function' &&
+  state.user.risk &&
+  state.user.risk !== '—' &&
+  !latestRiskProfile(state.user.uid)
+    ? ' <small>From your application. The risk questionnaire in Compliance is not answered yet.</small>'
+    : '';
 const profile = () =>
   `<section class="profile"><article class="card profile-card"><div class="profile-avatar">${esc(state.user.initials)}</div><h3>${esc(state.user.person)}</h3><p class="muted">${roles[state.role].name} account</p></article><article class="card panel"><div class="panel-head"><div><h3>Profile details</h3><p>Account and contact information.</p></div></div><div class="detail-grid">${[
     ['Email', esc(state.user.email)],
     ['Mobile', esc(state.user.mobile)],
     ['Account ID', esc(state.user.id)],
-    ['PAN', esc(state.user.pan)],
-    ['Risk profile', esc(state.user.risk)],
+    ['PAN', panCell(state.user.pan)],
+    ['Risk profile', esc(state.user.risk) + riskSourceNote()],
     ['KYC status', esc(state.user.kyc)],
   ]
     .map((x) => `<div class="detail"><small>${x[0]}</small><b>${x[1]}</b></div>`)
@@ -290,7 +315,11 @@ const products = () => {
       sub.ends_on ? 'Valid until ' + Api.fmt.dateOnly(sub.ends_on) : 'No end date',
     ],
     ['Research tier', esc(sub.multi_tier || '—'), 'Multi derivatives access'],
-    ['Risk profile', esc(state.user.risk), 'KYC: ' + esc(state.user.kyc)],
+    [
+      'Risk profile',
+      esc(state.user.risk),
+      (riskSourceNote() ? 'From your application · ' : '') + 'KYC: ' + esc(state.user.kyc),
+    ],
   ])}<article class="card panel" style="margin-top:17px"><div class="panel-head"><div><h3>Subscribed products</h3><p>Your currently active research access.</p></div></div><div class="table-wrap"><table class="table"><thead><tr><th>Product</th><th>Coverage</th><th>Frequency</th><th>Started</th><th>Status</th></tr></thead><tbody>${
     items
       .map(
@@ -317,7 +346,7 @@ const multiRecommendationTable = (data) =>
   `<div class="table-wrap recommendation-table"><table class="table wide-table"><thead><tr><th>Product</th><th>Symbol</th><th>Expiry date</th><th class="num">Strike price</th><th>Option type</th><th>Buy/Sell</th><th class="num">No. of lots</th><th class="num">Lot size</th><th class="num">Quantity</th><th class="num">Initiation price</th><th>Published date</th><th>Delivered date</th><th>Exited</th><th>Status</th><th>Report</th></tr></thead><tbody>${data.length ? data.map((x) => `<tr><td><span class="badge">${esc(x.product)}</span></td><td><b>${esc(x.symbol)}</b><small>${esc(x.id)}</small></td><td>${esc(x.expiry)}</td><td class="num">${esc(x.strike)}</td><td>${esc(x.option)}</td><td><span class="status ${x.side === 'BUY' ? 'green' : 'gold'}">${esc(x.side)}</span></td><td class="num">${esc(x.lots)}</td><td class="num">${esc(x.lotSize)}</td><td class="num"><b>${esc(x.qty)}</b></td><td class="num">${esc(x.price)}</td><td class="stamp">${esc(x.published)} IST</td><td class="stamp">${esc(x.delivered)} IST</td><td>${x.exited ? esc(x.exited) + '<small>' + esc(x.lastExit) + '</small>' : '—'}</td><td><span class="status ${x.status === 'Active' ? 'green' : x.status === 'Closed' ? 'gray' : 'gold'}">${esc(x.status)}</span></td><td><button class="pdf-btn" data-report="${esc(x.id)}" data-segment="Multi">Details</button></td></tr>`).join('') : '<tr><td colspan="15" class="empty">No Multi recommendations match these filters.</td></tr>'}</tbody></table></div>`;
 const recommendationPanel = (segment, data) => {
   const cash = segment === 'Cash';
-  return `<article class="card panel recommendation-section ${segment.toLowerCase()}-section"><div class="segment-banner"><div><p class="overline">${segment} recommendations</p><h3>${cash ? 'Cash equity recommendation table' : 'Multi derivatives recommendation table'}</h3><p>${cash ? 'Telugu Titans, Mega Cap, Large Cap, Mid Cap, Small Cap and Micro Cap equity products.' : 'Bronze, Silver, Palladium, Platinum, Gold and Rhodium derivatives products.'}</p></div><div class="segment-heading-meta"><span class="badge" id="${cash ? 'cash' : 'multi'}RecommendationCount">${data.length} records</span><span class="segment-mark">${icon(cash ? 'rupee' : 'layers')}</span></div></div>${cash ? `<form id="cashRecommendationFilters" class="separate-table-filters cash-table-filters"><label>Product<select id="crProduct"><option>All</option><option>LC</option><option>MC</option><option>SC</option></select></label><label>Stock<select id="crStock"><option>All</option>${[...new Set(cashRecommendations.map((x) => x.stock))].map((x) => `<option>${x}</option>`).join('')}</select></label><label>Status<select id="crStatus"><option>All</option><option>Active</option><option>Closed</option></select></label><button class="btn secondary">Apply Cash filters</button><button id="resetCashRecommendations" type="button" class="btn secondary">Reset</button></form><div id="cashRecommendationTable">${cashRecommendationTable(data)}</div>` : `<form id="multiRecommendationFilters" class="separate-table-filters multi-table-filters"><label>Product<select id="mrProduct"><option>All</option>${['Bronze', 'Silver', 'Palladium', 'Platinum', 'Gold', 'Rhodium'].map((x) => `<option>${x}</option>`).join('')}</select></label><label>Symbol<select id="mrSymbol"><option>All</option>${[...new Set(multiRecommendations.map((x) => x.symbol))].map((x) => `<option>${esc(x)}</option>`).join('')}</select></label><label>Option type<select id="mrOption"><option>All</option><option>CE</option><option>PE</option></select></label><label>Buy / Sell<select id="mrSide"><option>All</option><option>BUY</option><option>SELL</option></select></label><label>Status<select id="mrStatus"><option>All</option><option>Active</option><option>Review</option><option>Closed</option></select></label><button class="btn secondary">Apply Multi filters</button><button id="resetMultiRecommendations" type="button" class="btn secondary">Reset</button></form><div id="multiRecommendationTable">${multiRecommendationTable(data)}</div>`}</article>`;
+  return `<article class="card panel recommendation-section ${segment.toLowerCase()}-section"><div class="segment-banner"><div><p class="overline">${segment} recommendations</p><h3>${cash ? 'Cash equity recommendation table' : 'Multi derivatives recommendation table'}</h3><p>${cash ? 'Telugu Titans, Mega Cap, Large Cap, Mid Cap, Small Cap and Micro Cap equity products.' : 'Bronze, Silver, Palladium, Platinum, Gold and Rhodium derivatives products.'}</p></div><div class="segment-heading-meta"><span class="badge" id="${cash ? 'cash' : 'multi'}RecommendationCount">${data.length} records</span><span class="segment-mark">${icon(cash ? 'rupee' : 'layers')}</span></div></div>${cash ? `<form id="cashRecommendationFilters" class="separate-table-filters cash-table-filters"><label>Product<select id="crProduct"><option>All</option><option>LC</option><option>MC</option><option>SC</option></select></label><label>Stock<select id="crStock"><option>All</option>${[...new Set(cashRecommendations.map((x) => x.stock))].map((x) => `<option>${esc(x)}</option>`).join('')}</select></label><label>Status<select id="crStatus"><option>All</option><option>Active</option><option>Closed</option></select></label><button class="btn secondary">Apply Cash filters</button><button id="resetCashRecommendations" type="button" class="btn secondary">Reset</button></form><div id="cashRecommendationTable">${cashRecommendationTable(data)}</div>` : `<form id="multiRecommendationFilters" class="separate-table-filters multi-table-filters"><label>Product<select id="mrProduct"><option>All</option>${['Bronze', 'Silver', 'Palladium', 'Platinum', 'Gold', 'Rhodium'].map((x) => `<option>${esc(x)}</option>`).join('')}</select></label><label>Symbol<select id="mrSymbol"><option>All</option>${[...new Set(multiRecommendations.map((x) => x.symbol))].map((x) => `<option>${esc(x)}</option>`).join('')}</select></label><label>Option type<select id="mrOption"><option>All</option><option>CE</option><option>PE</option></select></label><label>Buy / Sell<select id="mrSide"><option>All</option><option>BUY</option><option>SELL</option></select></label><label>Status<select id="mrStatus"><option>All</option><option>Active</option><option>Review</option><option>Closed</option></select></label><button class="btn secondary">Apply Multi filters</button><button id="resetMultiRecommendations" type="button" class="btn secondary">Reset</button></form><div id="multiRecommendationTable">${multiRecommendationTable(data)}</div>`}</article>`;
 };
 const recommendationResults = () =>
   `<div class="recommendation-stack">${recommendationPanel('Cash', cashRecommendations)}${recommendationPanel('Multi', multiRecommendations)}</div>`;
@@ -531,7 +560,7 @@ function bind() {
     $('#rSegment').onchange = () => {
       const segment = $('#rSegment').value;
       $('#rProduct').innerHTML = productOptions[segment]
-        .map((x) => `<option>${x}</option>`)
+        .map((x) => `<option>${esc(x)}</option>`)
         .join('');
       applyRecommendations();
     };
@@ -541,7 +570,7 @@ function bind() {
     };
     $('#resetRecommendationFilters').onclick = () => {
       recommendationFilters.reset();
-      $('#rProduct').innerHTML = productOptions.Cash.map((x) => `<option>${x}</option>`).join('');
+      $('#rProduct').innerHTML = productOptions.Cash.map((x) => `<option>${esc(x)}</option>`).join('');
       applyRecommendations();
     };
     $('#closePdf').onclick = () => $('#pdfModal').classList.add('hidden');
