@@ -729,7 +729,7 @@ async function cashDownload(report) {
     url = URL.createObjectURL(blob),
     link = document.createElement('a');
   link.href = url;
-  link.download = report.ref + (report.esignStatus === 'Signed' ? '-signed' : '-preview') + '.pdf';
+  link.download = reportFileName(report);
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

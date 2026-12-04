@@ -411,12 +411,41 @@ async function createResearchPdfBlob(report) {
   push('trailer\n<< /Size ' + offsets.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
   return new Blob(chunks, { type: 'application/pdf' });
 }
+// The name a downloaded report PDF gets: report number, product, frequency and month, e.g.
+// "CASH-27238 Large Cap Monthly Dec 2026 signed.pdf" or "RPT-27231 Multi Nov 2026 signed.pdf".
+// The name is not part of the signature, so it can be anything readable.
+function reportFileName(report) {
+  const month = report.createdAt
+    ? new Date(report.createdAt).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '';
+  const product =
+    report.segment === 'Cash'
+      ? [
+          typeof cashProductName === 'function'
+            ? cashProductName(report.cashProduct || report.product)
+            : report.cashProduct || report.product,
+          report.frequency,
+        ]
+      : ['Multi'];
+  return (
+    [report.ref, ...product, month, report.esignStatus === 'Signed' ? 'signed' : 'preview']
+      .filter(Boolean)
+      .join(' ')
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim() + '.pdf'
+  );
+}
 async function downloadResearchPdf(report) {
   const blob = await researchPdfBlob(report),
     url = URL.createObjectURL(blob),
     link = document.createElement('a');
   link.href = url;
-  link.download = report.ref + (report.esignStatus === 'Signed' ? '-signed' : '-preview') + '.pdf';
+  link.download = reportFileName(report);
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
