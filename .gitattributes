@@ -1,0 +1,2 @@
+# PDFs are binary: line-ending conversion would break signed test files (tests/fixtures).
+*.pdf binary
