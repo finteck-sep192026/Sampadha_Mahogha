@@ -475,14 +475,18 @@ const SampadhaVerify = (() => {
       );
     if (!record.found)
       return '<section class="vf-part vf-bad"><h3>Sampadha’s record: not a match</h3><p>No report signed through the Sampadha portal matches this exact file. It may have been changed after signing (even re-saving or printing to PDF changes it), or it may not be a Sampadha report.</p></section>';
-    const product =
-      record.segment === 'Cash'
+    // A client document (agreement, consent) rather than a research report.
+    const isDoc = record.kind === 'document',
+      noun = isDoc ? 'document' : 'report';
+    const product = isDoc
+      ? ''
+      : record.segment === 'Cash'
         ? [PRODUCTS[record.product] || record.product, record.frequency].filter(Boolean).join(' · ')
         : 'Multi Segment';
     const notes = [];
     if (expectedRef && expectedRef !== record.reportRef)
       notes.push(
-        'You asked about ' + expectedRef + ', but this file is report ' + record.reportRef + '.',
+        'You asked about ' + expectedRef + ', but this file is ' + noun + ' ' + record.reportRef + '.',
       );
     if (!record.latest)
       notes.push(
@@ -491,9 +495,9 @@ const SampadhaVerify = (() => {
     if (record.withdrawnAt)
       notes.push('Sampadha withdrew this report on ' + when(record.withdrawnAt) + '.');
     return (
-      '<section class="vf-part vf-good"><h3>Sampadha’s record: genuine report</h3><p>This file is exactly a PDF Sampadha signed through its portal. Not a single byte has changed.</p>' +
+      '<section class="vf-part vf-good"><h3>Sampadha’s record: genuine ' + noun + '</h3><p>This file is exactly a PDF Sampadha signed through its portal. Not a single byte has changed.</p>' +
       list([
-        ['Report', record.reportRef],
+        [isDoc ? 'Document' : 'Report', record.reportRef],
         ['Product', product],
         ['Title', record.title],
         ['Signed on', when(record.signedAt)],
@@ -573,7 +577,7 @@ const SampadhaVerify = (() => {
       recordGood && sigGood
         ? [
             'vf-good',
-            'Genuine, signed Sampadha report',
+            'Genuine, signed Sampadha ' + (result.record.kind === 'document' ? 'document' : 'report'),
             'Sampadha’s record and the signature inside the file both confirm it.',
           ]
         : sigGood
