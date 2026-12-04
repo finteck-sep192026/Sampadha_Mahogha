@@ -1075,7 +1075,7 @@ function researchHistory() {
           reportEscape(r.created) +
           '</td><td>' +
           (r.recipients.length
-            ? (state.role === 'client' ? '' : r.recipients.length + ' clients · ') +
+            ? (state.role === 'client' ? '' : r.recipients.length + (r.recipients.length === 1 ? ' client · ' : ' clients · ')) +
               reportEscape(r.sent) +
               (r.esignStatus === 'Signed' ? '' : ' · not signed yet')
             : r.esignStatus === 'Signed'
@@ -1978,7 +1978,8 @@ function researchOrdersPage() {
     rows.length +
     '</strong> ' +
     researchOrderFilter.toLowerCase() +
-    ' position(s) match the selected filters.</p><h4>Multi recommendations</h4><div class="table-wrap"><table class="table research-order-table"><thead><tr><th>Client IDs</th><th>CARE PaRRVA</th><th>Signature</th><th>Clients</th>' +
+    (rows.length === 1 ? ' position matches' : ' positions match') +
+    ' the selected filters.</p><h4>Multi recommendations</h4><div class="table-wrap"><table class="table research-order-table"><thead><tr><th>Client IDs</th><th>CARE PaRRVA</th><th>Signature</th><th>Clients</th>' +
     RESEARCH_COLUMNS.map(([, label]) => '<th>' + researchLabel(label) + '</th>').join('') +
     '<th>Closing price</th><th>Closed lots</th><th>Remaining lots</th><th>Remaining quantity</th><th>Last exit</th><th>Action</th></tr></thead><tbody>' +
     positionRows +

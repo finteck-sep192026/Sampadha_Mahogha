@@ -317,7 +317,7 @@ async function cashCheckPdf(file) {
 }
 const cashStatusLabel = (report) =>
   report.recipients.length
-    ? 'Sent to ' + report.recipients.length + ' client(s)'
+    ? 'Sent to ' + report.recipients.length + (report.recipients.length === 1 ? ' client' : ' clients')
     : report.esignStatus === 'Signed'
       ? 'Signed · not sent'
       : report.esignStatus === 'Requested'
@@ -548,11 +548,11 @@ async function cashDispatch(report, plan) {
     if (plan.ids.length) {
       say('Delivering to clients...');
       const result = await Api.sendCashReport(report.id, plan.ids);
-      done.push('Delivered to ' + result.delivered + ' client(s).');
+      done.push('Delivered to ' + result.delivered + (result.delivered === 1 ? ' client.' : ' clients.'));
       cashTrackRa(
         'Cash Segment',
         'Sent report',
-        report.title + ' to ' + result.delivered + ' client(s)',
+        report.title + ' to ' + result.delivered + (result.delivered === 1 ? ' client' : ' clients'),
       );
     }
   } catch (error) {
@@ -643,7 +643,7 @@ function cashClientSelection(report) {
     (report.recipients.length
       ? 'Delivered to ' +
         report.recipients.length +
-        ' client(s) on ' +
+        (report.recipients.length === 1 ? ' client on ' : ' clients on ') +
         cashEscape(report.sent) +
         '. You can also send it to more clients.'
       : cashHasStoredPdf(report)
