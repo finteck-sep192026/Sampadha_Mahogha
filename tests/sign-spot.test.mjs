@@ -43,3 +43,14 @@ test('last page only, or every page, numbered from 1', () => {
   assert.deepEqual(Object.keys(signPositions(pages, 'all')), ['1', '2', '3']);
   assert.deepEqual(signPositions(pages, 'all')[2], [{ x: 668, y: 24 }]);
 });
+
+test('the verify line starts at the bottom left a reader sees, clear of the signature box', async () => {
+  const { stampSpot } = await import('../supabase/functions/_shared/sign-spot.ts');
+  assert.deepEqual(stampSpot(page(510, 660)), { x: 24, y: 10, rotate: 0 });
+  assert.deepEqual(stampSpot(page(595, 842, 0, 30, 50)), { x: 54, y: 60, rotate: 0 });
+  assert.deepEqual(stampSpot(page(595, 842, 90)), { x: 585, y: 24, rotate: 90 });
+  assert.deepEqual(stampSpot(page(595, 842, 180)), { x: 571, y: 832, rotate: 180 });
+  assert.deepEqual(stampSpot(page(595, 842, 270)), { x: 10, y: 818, rotate: 270 });
+  // Unrotated: the line runs along the bottom, below the signature box's lower edge (y 24).
+  assert.ok(stampSpot(page(510, 660)).y < signSpot(page(510, 660)).y);
+});

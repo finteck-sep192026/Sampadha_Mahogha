@@ -405,9 +405,11 @@ function cashPdfPanel(report) {
     (report.cashKind === 'upload'
       ? 'uploaded report (' + cashEscape(report.fileName) + ')'
       : report.rows.length + (report.rows.length === 1 ? ' recommendation' : ' recommendations')) +
-    '</p></div><button type="button" class="btn secondary" data-cash-download="' +
+    '</p></div><div class="cash-report-actions"><button type="button" class="btn secondary" data-cash-download="' +
     report.id +
-    '">Download PDF</button></div><p id="cashPdfStatus" class="research-message" role="status">Generating PDF preview...</p><iframe id="cashPdfViewer" data-report="' +
+    '">Download PDF</button>' +
+    (typeof reportVerifyButton === 'function' ? reportVerifyButton(report) : '') +
+    '</div></div><p id="cashPdfStatus" class="research-message" role="status">Generating PDF preview...</p><iframe id="cashPdfViewer" data-report="' +
     report.id +
     '" title="' +
     cashEscape(report.title) +

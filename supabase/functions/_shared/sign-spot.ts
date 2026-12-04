@@ -27,6 +27,19 @@ export function signSpot(page: PageBox): Spot {
   return { x: fit(page.x, page.width, bw, true), y: fit(page.y, page.height, bh, false) };
 }
 
+// Where the "Verify at …" line starts: the bottom left a reader sees, 24 pt in and 10 pt up, and
+// the counter-clockwise rotation that keeps the text upright on a rotated page.
+export function stampSpot(page: PageBox): { x: number; y: number; rotate: number } {
+  const rotation = (((Math.round(page.rotation / 90) * 90) % 360) + 360) % 360;
+  const u = SIGN_MARGIN,
+    v = 10; // across and up, as the reader sees the page
+  const { x: x0, y: y0, width: w, height: h } = page;
+  if (rotation === 90) return { x: x0 + w - v, y: y0 + u, rotate: 90 };
+  if (rotation === 180) return { x: x0 + w - u, y: y0 + h - v, rotate: 180 };
+  if (rotation === 270) return { x: x0 + v, y: y0 + h - u, rotate: 270 };
+  return { x: x0 + u, y: y0 + v, rotate: 0 };
+}
+
 // { pageNumber: [spot] } for the gateway: the last page, or every page.
 export function signPositions(pages: PageBox[], which: 'last' | 'all'): Record<number, Spot[]> {
   const positions: Record<number, Spot[]> = {};

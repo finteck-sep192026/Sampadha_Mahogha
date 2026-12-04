@@ -12,7 +12,7 @@
 //   FINANALYZ_API_KEY   (required)
 //   ESIGN_RETURN_ORIGINS  comma-separated origins allowed as returnUrl (optional)
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { pdfPages } from '../_shared/pdf-pages.ts';
+import { pdfPages, stampVerifyLine } from '../_shared/pdf-pages.ts';
 import { signerFromPdf } from '../_shared/esign-cert.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
@@ -20,6 +20,7 @@ import { signPositions } from '../_shared/sign-spot.ts';
 const BUCKET = 'v2-research';
 // Same registration as _shared/disclosure.ts and config.js.
 const SEBI_REGISTRATION = 'SEBI RA INH000031107';
+const PORTAL_URL = Deno.env.get('PORTAL_URL')?.trim() || 'https://racrm.fintecindia.com';
 // 'Aadhaar: Avadutha Bhanuprakash; SEBI RA INH000031107; CASH-27238' (the Aadhaar part once known).
 const signReason = (aadhaarName: string | null | undefined, reportRef: string) =>
   [aadhaarName ? 'Aadhaar: ' + aadhaarName.trim() : '', SEBI_REGISTRATION, reportRef].filter(Boolean).join('; ');
@@ -183,6 +184,22 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
   } catch (error) {
     throw new HttpError(400, (error as Error).message);
   }
+  // The copy that is signed carries a line on every page: the report number and where to verify
+  // it (verify.html?r=…). It is kept at <id>/to-sign.pdf; the uploaded PDF stays as it was. If the
+  // line cannot be added, the PDF is signed as uploaded.
+  let toSign = pdf,
+    signPath = path;
+  try {
+    const stamped = await stampVerifyLine(pdf, report.report_ref, PORTAL_URL);
+    const { error: stampError } = await admin.storage
+      .from(BUCKET)
+      .upload(report.id + '/to-sign.pdf', stamped, { contentType: 'application/pdf', upsert: true });
+    if (stampError) throw stampError;
+    toSign = stamped;
+    signPath = report.id + '/to-sign.pdf';
+  } catch (error) {
+    console.error('esign: verify line not added, signing the PDF as uploaded', error);
+  }
 
   const session = await gateway('/initiate', {
     method: 'POST',
@@ -216,7 +233,7 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
   // The gateway fetches the PDF itself; give it a short-lived link to the private file.
   const { data: link, error: linkError } = await admin.storage
     .from(BUCKET)
-    .createSignedUrl(path, 15 * 60);
+    .createSignedUrl(signPath, 15 * 60);
   if (linkError || !link) throw new HttpError(500, 'Could not share the PDF for signing.');
   const uploaded = await gateway('/upload-pdf', {
     method: 'POST',
@@ -225,7 +242,7 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
   });
   if (uploaded?.uploaded !== true) throw new HttpError(502, 'eSign: the PDF was not accepted.');
 
-  const hash = await sha256(pdf);
+  const hash = await sha256(toSign);
   const { error: insertError } = await v2.from('esign_requests').insert({
     report_id: report.id,
     provider: 'finanalyz',
