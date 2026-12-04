@@ -85,29 +85,41 @@
   color: var(--muted, #52647a);
   overflow-wrap: anywhere;
 }
-/* The portal's Verify signature dialog. */
-dialog.vf-dialog {
-  width: min(720px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
-  border: 1px solid var(--line, #d9dee6);
-  border-radius: 14px;
-  padding: 22px;
-  background: var(--surface, #fff);
-  color: var(--ink, #13233a);
+/* The portal's Verify a report page (report-verify.js). */
+.vf-drop {
+  position: relative;
+  display: block;
+  margin: 6px 0 18px;
+  border: 2px dashed var(--line, #d9dee6);
+  border-radius: 12px;
+  padding: 26px 18px;
+  text-align: center;
+  cursor: pointer;
 }
-dialog.vf-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
+.vf-drop:hover,
+.vf-drop.over {
+  border-color: var(--blue, #1556d0);
 }
-.vf-dialog-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 12px;
+.vf-drop:focus-within {
+  outline: 2px solid var(--blue, #1556d0);
+  outline-offset: 2px;
 }
-.vf-dialog-head h2 {
-  margin: 0;
-  font-size: 19px;
+.vf-drop strong {
+  display: block;
+  font-size: 16px;
+}
+.vf-drop small {
+  color: var(--muted, #52647a);
+}
+.vf-drop input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.vf-public {
+  margin: 14px 0 0;
+  font-size: 13.5px;
 }
 @media (max-width: 640px) {
   .vf-part dl {
