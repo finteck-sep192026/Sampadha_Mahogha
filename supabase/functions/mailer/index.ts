@@ -60,6 +60,17 @@ const STALE_SENDING_MS = 5 * 60 * 1000;
 const RESEND_MAX_AGE_MS = 60 * 60 * 1000;
 const BROKER_ORDER_MAX_AGE_MS = 30 * 60 * 1000;
 const ORDER_ALERT_TRIES = 5;
+// A portal email that failed on SMTP is tried again by the schedule: after 2, 8, 18 and 32 minutes
+// (5 tries in all), and never once it is a day old. A short SMTP outage no longer loses the mail.
+const SMTP_TRIES = ORDER_ALERT_TRIES;
+const SMTP_RETRY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const smtpRetryWaitMs = (attempts: number) => attempts * attempts * 2 * 60 * 1000;
+// A failure a retry must not follow: the server refused the mail for good (5xx), or the message
+// had already been handed over when the connection went quiet, so it may well have been delivered.
+function smtpFailureIsFinal(err: unknown) {
+  const e = (err ?? {}) as { command?: string; responseCode?: number };
+  return (e.command === 'DATA' && !e.responseCode) || (e.responseCode ?? 0) >= 500;
+}
 // email_log has no claim-time column, and sent_at is the time the row was queued, so a claim writes its
 // time here until the row settles. Stale rows are judged by this, not by how long they queued.
 const CLAIMED = 'Claimed at ';
@@ -391,7 +402,12 @@ async function sendOverSmtp(m: Mail, tally: Tally) {
       [m.id],
       'Failed',
       String((err as Error)?.message ?? err).slice(0, 300),
-      isOrderAlert(m) ? { attempts: m.attempts + 1 } : {},
+      {
+        // An Order alert keeps its own rule (tried on every run). Other mail is not tried again
+        // after a final failure.
+        attempts: !isOrderAlert(m) && smtpFailureIsFinal(err) ? SMTP_TRIES : m.attempts + 1,
+        last_tried_at: new Date().toISOString(),
+      },
     );
     tally.failed++;
   }
@@ -540,6 +556,67 @@ async function retryOrderAlerts() {
   if (error) console.error('mailer alert retry', error.message);
 }
 
+// Every other portal email (reports, onboarding, notices) that failed while being sent over SMTP:
+// queued again once its wait is over. Only rows with a counted failed send (attempts 1 or more), so
+// mail that failed before this rule existed, or for a reason a retry cannot fix, stays as it is.
+// Broker mail never comes here: it does not go by SMTP.
+async function retryFailedSmtp() {
+  const { data, error } = await v2
+    .from('email_log')
+    .select('id, mail_type, send_via, sent_at, attempts, last_tried_at, report_id')
+    .eq('status', 'Failed')
+    .eq('send_via', 'smtp')
+    .neq('mail_type', 'Order alert')
+    .gte('attempts', 1)
+    .lt('attempts', SMTP_TRIES)
+    .gte('sent_at', new Date(Date.now() - SMTP_RETRY_MAX_AGE_MS).toISOString())
+    .limit(200);
+  if (error) {
+    console.error('mailer smtp retry', error.message);
+    return 0;
+  }
+  type Row = Pick<Mail, 'id' | 'mail_type' | 'send_via' | 'sent_at' | 'attempts'> & {
+    last_tried_at: string | null;
+    report_id: string | null;
+  };
+  // The wait runs from the last try, so a mail first tried late still gets its spaced retries.
+  let rows = ((data ?? []) as Row[])
+    .filter((m) => mayUseSmtp(m) && sender(senderKindFor(m.mail_type)))
+    .filter((m) => Date.now() - Date.parse(m.last_tried_at ?? m.sent_at) >= smtpRetryWaitMs(m.attempts));
+  // A report withdrawn while its email was waiting is not sent after all.
+  const reportIds = [...new Set(rows.map((m) => m.report_id).filter(Boolean))] as string[];
+  if (reportIds.length) {
+    const { data: withdrawn, error: reportError } = await v2
+      .from('research_reports')
+      .select('id')
+      .in('id', reportIds)
+      .not('voided_at', 'is', null);
+    if (reportError) {
+      console.error('mailer smtp retry', reportError.message);
+      return 0;
+    }
+    const gone = new Set((withdrawn ?? []).map((r) => r.id));
+    const stopped = rows.filter((m) => m.report_id && gone.has(m.report_id)).map((m) => m.id);
+    if (stopped.length)
+      await v2
+        .from('email_log')
+        .update({ attempts: SMTP_TRIES, provider_message: 'Not sent again: the report was withdrawn.' })
+        .eq('status', 'Failed')
+        .in('id', stopped);
+    rows = rows.filter((m) => !(m.report_id && gone.has(m.report_id)));
+  }
+  const due = rows.map((m) => m.id);
+  if (!due.length) return 0;
+  const { data: queued, error: queueError } = await v2
+    .from('email_log')
+    .update({ status: 'Queued', provider_message: null })
+    .eq('status', 'Failed')
+    .in('id', due)
+    .select('id');
+  if (queueError) console.error('mailer smtp retry', queueError.message);
+  return queued?.length ?? 0;
+}
+
 // Any failed or expired order nobody has been told about yet, however it got that way.
 async function raiseMissedAlerts() {
   const { data, error } = await v2
@@ -570,9 +647,10 @@ async function cron() {
   await beat();
   const stale = await settleStale();
   await retryOrderAlerts();
+  const retried = await retryFailedSmtp();
   const result = await flush();
   const alerted = await raiseMissedAlerts();
-  return { ...result, staleRequeued: stale.requeued, staleFailed: stale.marked, alerted };
+  return { ...result, staleRequeued: stale.requeued, staleFailed: stale.marked, retried, alerted };
 }
 
 // What the Admin panel shows. A failed read comes back as nothing known, which the panel warns about.

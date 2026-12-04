@@ -24,6 +24,7 @@ import {
   scopeIncludes,
   sha256Hex,
 } from '../_shared/gmail.ts';
+import { writeAudit } from '../_shared/audit.ts';
 
 const CLIENT_ID = Deno.env.get('GOOGLE_CLIENT_ID')?.trim();
 const CLIENT_SECRET = Deno.env.get('GOOGLE_CLIENT_SECRET')?.trim();
@@ -92,14 +93,7 @@ async function caller(req: Request) {
 }
 
 const audit = (who: { id: string; login_id: string }, action: string, detail: Record<string, unknown>) =>
-  v2.from('audit_log').insert({
-    actor_id: who.id,
-    actor_login: who.login_id,
-    action,
-    entity: 'client_gmail',
-    entity_ref: who.login_id,
-    detail,
-  });
+  writeAudit(v2, who.id, action, 'client_gmail', who.login_id, detail);
 
 async function start(who: Awaited<ReturnType<typeof caller>>) {
   if (!CLIENT_ID || !CLIENT_SECRET || !REDIRECT_URI || !TOKEN_KEY)

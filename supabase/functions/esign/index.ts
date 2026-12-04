@@ -18,6 +18,7 @@ import { pdfPages, signBoxFor, stampVerifyLine } from '../_shared/pdf-pages.ts';
 import { signerFromPdf } from '../_shared/esign-cert.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
+import { writeAudit } from '../_shared/audit.ts';
 
 const BUCKET = 'v2-research';
 // Same registration as _shared/disclosure.ts and config.js.
@@ -27,6 +28,12 @@ const PORTAL_URL = Deno.env.get('PORTAL_URL')?.trim() || 'https://racrm.fintecin
 const signReason = (aadhaarName: string | null | undefined, reportRef: string) =>
   [aadhaarName ? 'Aadhaar: ' + aadhaarName.trim() : '', SEBI_REGISTRATION, reportRef].filter(Boolean).join('; ');
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
+// The signed copy is the PDF sent for signing plus a signature: anything far larger is not it.
+const MAX_SIGNED_BYTES = MAX_PDF_BYTES + 5 * 1024 * 1024;
+// The gateway is given this long to answer; without a limit a stuck call holds the request open.
+const GATEWAY_TIMEOUT_MS = 25000;
+const gatewayTimedOut = (error: unknown) =>
+  error instanceof DOMException && ['TimeoutError', 'AbortError'].includes(error.name);
 const API_BASE = 'https://console.finanalyz.com/production/esign';
 // The eSign service fails on non-HTTPS callback URLs, so only HTTPS origins are accepted.
 const RETURN_ORIGINS = (Deno.env.get('ESIGN_RETURN_ORIGINS') ?? 'https://racrm.fintecindia.com')
@@ -61,12 +68,17 @@ const admin = createClient(
 const v2 = admin.schema('v2');
 
 // Calls the gateway and unwraps its { data: { data: ... } } / { data: ... } envelopes.
-async function gateway(path: string, init: RequestInit = {}) {
+async function gateway(path: string, init: RequestInit = {}, timeoutMs = GATEWAY_TIMEOUT_MS) {
   const key = Deno.env.get('FINANALYZ_API_KEY');
   if (!key) throw new HttpError(503, 'Aadhaar eSign is not configured on the server yet.');
   const res = await fetch(API_BASE + path, {
     ...init,
     headers: { XApiKey: key, Accept: 'application/json', ...(init.headers ?? {}) },
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch((error) => {
+    if (gatewayTimedOut(error))
+      throw new HttpError(504, 'eSign: the signing service did not answer in time. Try again in a minute.');
+    throw error;
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || body.success === false) {
@@ -156,14 +168,7 @@ const audit = (
   ref: string,
   detail: Record<string, unknown>,
 ) =>
-  v2.from('audit_log').insert({
-    actor_id: profile.id,
-    actor_login: profile.login_id,
-    action,
-    entity: 'research_report',
-    entity_ref: ref,
-    detail,
-  });
+  writeAudit(v2, profile.id, action, 'research_report', ref, detail);
 
 async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<string, unknown>) {
   const report = await ownedReport(profile, body.reportId);
@@ -254,7 +259,8 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ client_id: session.client_id, link: link.signedUrl }),
-  });
+    // The gateway fetches the PDF itself during this call, so it gets longer.
+  }, 60000);
   if (uploaded?.uploaded !== true) throw new HttpError(502, 'eSign: the PDF was not accepted.');
 
   const hash = await sha256(toSign);
@@ -312,8 +318,26 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
   if (state?.completed === true && !state?.esign_error) {
     const download = await gateway('/download?client_id=' + clientId);
     if (!download?.url) throw new HttpError(502, 'eSign: no download link for the signed PDF.');
-    const res = await fetch(download.url);
-    const signed = new Uint8Array(await res.arrayBuffer());
+    if (!/^https:\/\//i.test(String(download.url)))
+      throw new HttpError(502, 'eSign: the signed PDF could not be downloaded.');
+    const res = await fetch(download.url, { signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS) }).catch(
+      (error) => {
+        if (gatewayTimedOut(error))
+          throw new HttpError(504, 'eSign: the signed PDF did not download in time. Check the signing status again.');
+        throw error;
+      },
+    );
+    if (Number(res.headers.get('content-length') ?? 0) > MAX_SIGNED_BYTES)
+      throw new HttpError(502, 'eSign: the signed PDF is larger than expected, so it was not saved.');
+    const signed = new Uint8Array(
+      await res.arrayBuffer().catch((error) => {
+        if (gatewayTimedOut(error))
+          throw new HttpError(504, 'eSign: the signed PDF did not download in time. Check the signing status again.');
+        throw error;
+      }),
+    );
+    if (signed.length > MAX_SIGNED_BYTES)
+      throw new HttpError(502, 'eSign: the signed PDF is larger than expected, so it was not saved.');
     if (!res.ok || new TextDecoder().decode(signed.subarray(0, 5)) !== '%PDF-')
       throw new HttpError(502, 'eSign: the signed PDF could not be downloaded.');
     const path = report.id + '/signed.pdf';

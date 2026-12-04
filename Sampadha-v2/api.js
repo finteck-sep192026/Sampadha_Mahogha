@@ -959,7 +959,10 @@
   }
   async function deleteCashFile(row) {
     must(await sb.storage.from(BUCKET).remove([row.storage_path]));
-    must(await sb.from('cash_files').delete().eq('id', row.id));
+    // The database lets only the uploader or an Admin delete: nothing deleted means it refused.
+    const gone = must(await sb.from('cash_files').delete().eq('id', row.id).select('id'));
+    if (!gone.length)
+      throw new Error('Only the person who uploaded this file, or an Admin, can delete it.');
   }
 
   // ───────────── Aadhaar eSign (the esign Edge Function holds the gateway API key) ─────────────

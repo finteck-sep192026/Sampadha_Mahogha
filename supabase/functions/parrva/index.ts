@@ -19,6 +19,7 @@
 //     (Sampadha-v2/relay/v1, which only forwards to the documented Strategy and Portfolio URLs);
 //     optional PDC_RELAY_URL overrides its address
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { writeAudit } from '../_shared/audit.ts';
 
 const AUTH_URL =
   Deno.env.get('PARRVA_AUTH_URL') ?? 'https://careparrva.com/api/parrva/pdc/auth/authenticate';
@@ -540,14 +541,14 @@ async function submit(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       .eq('id', report.id),
   );
   await saved('the audit entry', () =>
-    v2.from('audit_log').insert({
-      actor_id: profile.id,
-      actor_login: profile.login_id,
-      action: ok ? 'report.parrva_submitted' : unknown ? 'report.parrva_unknown' : 'report.parrva_failed',
-      entity: 'research_report',
-      entity_ref: report.report_ref,
-      detail: { api, ...counts, http_status: httpStatus },
-    }),
+    writeAudit(
+      v2,
+      profile.id,
+      ok ? 'report.parrva_submitted' : unknown ? 'report.parrva_unknown' : 'report.parrva_failed',
+      'research_report',
+      report.report_ref,
+      { api, ...counts, http_status: httpStatus },
+    ),
   );
   if (ok && !recorded && !statusSaved)
     throw new HttpError(

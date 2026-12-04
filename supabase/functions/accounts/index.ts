@@ -15,6 +15,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { sender } from '../_shared/smtp.ts';
 import { sendClientLink } from '../_shared/client-link.ts';
 import { DISCLOSURE_HTML, DISCLOSURE_TEXT } from '../_shared/disclosure.ts';
+import { writeAudit } from '../_shared/audit.ts';
 
 const PORTAL_URL = Deno.env.get('PORTAL_URL') ?? 'https://racrm.fintecindia.com/';
 // Client onboarding and account mail goes from the KYC mailbox (_shared/smtp.ts).
@@ -102,14 +103,7 @@ async function caller(req: Request) {
 type Caller = Awaited<ReturnType<typeof caller>>;
 
 const audit = (who: Caller, action: string, ref: string, detail: Record<string, unknown>) =>
-  v2.from('audit_log').insert({
-    actor_id: who.id,
-    actor_login: who.login_id,
-    action,
-    entity: 'account',
-    entity_ref: ref,
-    detail,
-  });
+  writeAudit(v2, who.id, action, 'account', ref, detail);
 
 async function nextLoginId(role: string) {
   const [prefix, first, digits] = PREFIX[role];

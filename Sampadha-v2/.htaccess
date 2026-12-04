@@ -20,11 +20,17 @@ RedirectMatch 404 /\.git
 RedirectMatch 404 ^/README\.md$
 
 <IfModule mod_headers.c>
-  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+  # Content security policy, in report-only mode first: the browser applies nothing yet and only
+  # notes in its console what the policy would have blocked. Once a week of normal use shows no
+  # notes, rename the header to Content-Security-Policy to enforce it (FIX-PLAN.md item 2.4).
+  # The portal loads only its own files and talks only to its Supabase project; PDFs are shown
+  # from blob: addresses; inline style attributes are still used, so styles allow 'unsafe-inline'.
+  Header always set Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://nxtyswlxnmekpvlfuucg.supabase.co wss://nxtyswlxnmekpvlfuucg.supabase.co; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
   # Static files change on every deploy; make browsers revalidate instead of using stale copies.
   <FilesMatch "\.(html|js|css)$">
     Header set Cache-Control "no-cache"
