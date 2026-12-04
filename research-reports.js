@@ -1000,8 +1000,8 @@ async function researchAddAttachments(files) {
   if (!file) return;
   try {
     if (file.size > 5 * 1024 * 1024) throw new Error(file.name + ' is larger than 5 MB.');
-    if (!(file.type.startsWith('image/') || file.type === 'application/pdf'))
-      throw new Error(file.name + ' must be an image or PDF.');
+    if (!['image/png', 'image/jpeg', 'application/pdf'].includes(file.type))
+      throw new Error(file.name + ' must be a PNG or JPEG image, or a PDF.');
     const uploaded = await researchReadFile(file);
     uploaded.slot = researchAttachmentTab;
     researchDraftAttachments[researchAttachmentTab] = uploaded;
@@ -1179,7 +1179,7 @@ function researchPage() {
           '</span><small class="research-upload-state">Empty</small></button>',
       )
       .join('') +
-    '</div><div class="research-upload-panel" role="tabpanel"><div id="researchDropzone" class="research-dropzone" tabindex="0"><input id="researchFileInput" type="file" accept="image/*,.pdf,application/pdf" hidden><button type="button" class="btn secondary" id="researchChooseFiles">Choose file</button><p>Drag and drop an image or PDF here, or paste an image with Ctrl+V.</p><small>One file per tab, maximum 5 MB.</small></div><p id="researchAttachmentMessage" class="research-message" role="status"></p><div id="researchAttachmentList" class="research-attachment-list"></div></div></section><div class="form-grid research-section">' +
+    '</div><div class="research-upload-panel" role="tabpanel"><div id="researchDropzone" class="research-dropzone" tabindex="0"><input id="researchFileInput" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg,.pdf,application/pdf" hidden><button type="button" class="btn secondary" id="researchChooseFiles">Choose file</button><p>Drag and drop an image or PDF here, or paste an image with Ctrl+V.</p><small>One file per tab, maximum 5 MB.</small></div><p id="researchAttachmentMessage" class="research-message" role="status"></p><div id="researchAttachmentList" class="research-attachment-list"></div></div></section><div class="form-grid research-section">' +
     RESEARCH_SECTIONS.map(
       (name) =>
         '<label class="field">' +
@@ -1212,7 +1212,7 @@ function researchAttachmentsMarkup() {
           '</span><small class="research-upload-state">Empty</small></button>',
       )
       .join('') +
-    '</div><div class="research-upload-panel" role="tabpanel"><div id="researchDropzone" class="research-dropzone" tabindex="0"><input id="researchFileInput" type="file" accept="image/*,.pdf,application/pdf" hidden><button type="button" class="btn secondary" id="researchChooseFiles">Choose file</button><p>Drag and drop an image or PDF here, or paste an image with Ctrl+V.</p><small>One file per tab, maximum 5 MB.</small></div><p id="researchAttachmentMessage" class="research-message" role="status"></p><div id="researchAttachmentList" class="research-attachment-list"></div></div></section>'
+    '</div><div class="research-upload-panel" role="tabpanel"><div id="researchDropzone" class="research-dropzone" tabindex="0"><input id="researchFileInput" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg,.pdf,application/pdf" hidden><button type="button" class="btn secondary" id="researchChooseFiles">Choose file</button><p>Drag and drop an image or PDF here, or paste an image with Ctrl+V.</p><small>One file per tab, maximum 5 MB.</small></div><p id="researchAttachmentMessage" class="research-message" role="status"></p><div id="researchAttachmentList" class="research-attachment-list"></div></div></section>'
   );
 }
 researchPage = function () {
@@ -1308,6 +1308,18 @@ function researchParrvaRow(r) {
       'CARE PaRRVA',
       '<span class="status green">Accepted</span><small>' + researchLegCount(r) + ' on ' + reportEscape(r.parrvaSubmitted) + '</small>',
       '',
+    );
+  // The last filing may have reached NSE. No Send button until an Admin records what CARE PaRRVA
+  // shows (parrva-resolve in admin-guards.js); the server refuses a resend as well.
+  if (r.parrvaUnknown)
+    return researchRow(
+      'CARE PaRRVA',
+      '<span class="status gold">Outcome unknown</span><small>' + researchLegCount(r) + '</small>',
+      '',
+      '<p class="research-message research-error">' +
+        reportEscape(r.parrvaMessage) +
+        '</p>' +
+        (typeof parrvaResolveControls === 'function' ? parrvaResolveControls(r) : ''),
     );
   const failed = r.parrvaStatus === 'Failed';
   // 'Submitting' lasts only while another click or tab is sending it; the server refuses a second
@@ -1436,8 +1448,10 @@ async function researchStartSign(r, form) {
   buttons.forEach((b) => (b.disabled = true));
   try {
     status.textContent = 'Preparing the PDF for signing...';
-    // Once sent, the stored PDF is frozen: the signature must cover exactly what clients hold.
-    if (!r.recipients.length) await Api.uploadPreviewPdf(r.id, await createResearchPdfBlob(r));
+    // Once sent or approved, the stored PDF is frozen: the signature must cover exactly what
+    // clients hold, and what the approver read.
+    if (!r.recipients.length && !r.approved)
+      await Api.uploadPreviewPdf(r.id, await createResearchPdfBlob(r));
     status.textContent = 'Opening the eSign page...';
     const returnUrl = new URL(
       location.pathname,
@@ -1497,7 +1511,7 @@ function researchPdfPanel(r) {
 const researchPdfBlob = (r) =>
   r.esignStatus === 'Signed'
     ? Api.downloadFile(r.signedPdfPath)
-    : r.recipients.length
+    : r.recipients.length || r.approved
       ? Api.downloadFile(r.id + '/preview.pdf')
       : createResearchPdfBlob(r);
 async function researchRefreshPdfFrame(r) {
@@ -1605,8 +1619,9 @@ function researchOpenClients(r) {
   researchFilterClients();
 }
 async function researchSendReport(r, selected, types) {
-  // Clients of an unsigned report receive this stored PDF. It freezes once the report is sent.
-  if (r.esignStatus !== 'Signed' && !r.recipients.length)
+  // Clients of an unsigned report receive this stored PDF. It freezes once the report is sent,
+  // or approved (what was approved is what goes out).
+  if (r.esignStatus !== 'Signed' && !r.recipients.length && !r.approved)
     await Api.uploadPreviewPdf(r.id, await createResearchPdfBlob(r));
   const result = await Api.sendReport(r.id, selected, types);
   await refreshWorkspace();
@@ -1654,7 +1669,7 @@ function researchSendSummary(r, plan) {
       ['Report', reportEscape(r.title)],
       ['Contents', reportEscape(researchLegCount(r)) + (products.length ? ' · ' + reportEscape(products.join(', ')) : '')],
       ['Signature', signed ? 'Signed with Aadhaar eSign' : 'Not signed'],
-      ['CARE PaRRVA', r.parrvaStatus === 'Submitted' ? 'Accepted' : r.parrvaStatus === 'Failed' ? 'Failed' : 'Not sent'],
+      ['CARE PaRRVA', r.parrvaStatus === 'Submitted' ? 'Accepted' : r.parrvaUnknown ? 'Outcome unknown' : r.parrvaStatus === 'Failed' ? 'Failed' : 'Not sent'],
     ],
     clients: clients.map((c) => ({
       name: c.person,
@@ -1745,7 +1760,7 @@ function researchOrderStates(order) {
   const r = researchReports.find((report) => report.id === order.reportId) || {},
     sent = (r.recipients || []).length;
   return {
-    parrva: r.parrvaStatus === 'Submitted' ? ['Accepted', 'green'] : r.parrvaStatus === 'Failed' ? ['Failed', 'red'] : ['Not sent', 'gray'],
+    parrva: r.parrvaStatus === 'Submitted' ? ['Accepted', 'green'] : r.parrvaUnknown ? ['Outcome unknown', 'gold'] : r.parrvaStatus === 'Failed' ? ['Failed', 'red'] : ['Not sent', 'gray'],
     signature: r.esignStatus === 'Signed' ? ['Signed', 'green'] : ['Not signed', 'gray'],
     sent: sent ? ['Sent', 'green', sent + (sent === 1 ? ' client' : ' clients')] : ['Not sent', 'gray'],
   };
