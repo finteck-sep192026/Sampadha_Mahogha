@@ -303,3 +303,20 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Report search bar (report-search.js) above the reports list. */
+.report-search {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: end;
+  margin: 10px 0 14px;
+}
+.report-search-count {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 42px;
+}
