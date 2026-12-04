@@ -11,6 +11,7 @@
 // Refresh tokens leave Google only into v2.client_gmail_tokens, encrypted. Never log a token, a code or
 // anything Google sends back, and never put them or an email address in a redirect.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import {
   decryptToken,
   encryptToken,
@@ -34,7 +35,7 @@ const PORTAL_URL = (Deno.env.get('PORTAL_URL')?.trim() || 'https://racrm.finteci
 const STATE_LIFE_MS = 10 * 60 * 1000;
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -269,7 +270,7 @@ async function disconnect(who: Awaited<ReturnType<typeof caller>>) {
   return { status: 'Disconnected', revokedAtGoogle: revoked };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method === 'GET') return await googleRedirect(req);
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
@@ -284,4 +285,4 @@ Deno.serve(async (req) => {
     console.error('client-gmail', (error as Error)?.message);
     return reply(500, { error: 'Gmail service error.' });
   }
-});
+}));

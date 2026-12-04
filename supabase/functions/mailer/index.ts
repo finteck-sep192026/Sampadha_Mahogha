@@ -21,6 +21,7 @@
 // is sent late once it is. Broker rows are never simulated, and Order alerts stay 'Failed' where people
 // can see them. Broker orders queued more than 30 minutes ago are marked 'Expired' instead of sent.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import { Buffer } from 'node:buffer';
 import {
   buildRawMessage,
@@ -76,7 +77,7 @@ function smtpFailureIsFinal(err: unknown) {
 const CLAIMED = 'Claimed at ';
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -681,7 +682,7 @@ async function mailerStatus() {
   };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
   try {
@@ -704,4 +705,4 @@ Deno.serve(async (req) => {
     console.error(error);
     return reply(500, { error: 'Mail service error.' });
   }
-});
+}));

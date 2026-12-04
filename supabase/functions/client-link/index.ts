@@ -1,13 +1,15 @@
 // Sampadha v2: the client's one link.
 //
 //   GET ?t=<token>  (no sign-in; the site's /client-access forwards here)
-//        → while the client has something to accept, signs them in and sends them to the portal,
-//          which opens their consent page. Otherwise, or if the link has expired, goes to the
-//          sign-in page. The sign-in link is made fresh on each click, so an email scanner
-//          opening the link first cannot use it up.
+//        → while the client has something to accept, sends them to the sign-in page with their
+//          login ID filled in; they ask for an email code there, and once signed in the portal
+//          opens their consent page. Otherwise, or if the link has expired, goes to the plain
+//          sign-in page. The link itself signs nobody in (it did until 7 Dec 2026), so a
+//          forwarded email is not enough, and an email scanner opening it changes nothing.
 //   POST { action: 'send', loginId }  (Admin or Sales)
 //        → emails the client a new link, replacing any earlier one.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import { sender } from '../_shared/smtp.ts';
 import { sendClientLink, sha256 } from '../_shared/client-link.ts';
 
@@ -17,7 +19,7 @@ const KYC = sender('kyc');
 const FROM = KYC?.from;
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
@@ -64,18 +66,12 @@ async function open(url: URL) {
     .maybeSingle();
   if (!client?.is_active || client.role !== 'client') return goTo(expired);
   if (!(await hasSomethingToAccept(client.id))) return goTo(PORTAL_URL);
-  const { data, error } = await admin.auth.admin.generateLink({
-    type: 'magiclink',
-    email: client.email,
-    options: { redirectTo: PORTAL_URL },
-  });
-  const link = data?.properties?.action_link;
-  if (error || !link) return goTo(expired);
   await v2
     .from('client_access_links')
     .update({ last_opened_at: new Date().toISOString() })
     .eq('client_id', client.id);
-  return goTo(link);
+  // After the #, so the ID is not sent to the web server or kept in its logs.
+  return goTo(PORTAL_URL + '#signin=' + encodeURIComponent(client.login_id));
 }
 
 async function staff(req: Request) {
@@ -99,7 +95,7 @@ async function staff(req: Request) {
   return profile?.is_active && ['admin', 'sales'].includes(profile.role) ? profile : null;
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
     if (req.method === 'GET') return await open(new URL(req.url));
@@ -123,6 +119,6 @@ Deno.serve(async (req) => {
   } catch (error) {
     console.error('client-link', error);
     if (req.method === 'GET') return goTo(PORTAL_URL + '?link=expired');
-    return reply(500, { error: (error as Error).message });
+    return reply(500, { error: 'The link could not be sent. ' + String((error as Error)?.message ?? '').slice(0, 200) });
   }
-});
+}));

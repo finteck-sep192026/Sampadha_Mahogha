@@ -13,12 +13,20 @@
 //        → nobody is signed in yet. The account's email is looked up here and never sent to the
 //          browser (v2.resolve_login is service-role only since 20261127010000).
 //
+// The three no-sign-in actions take the same time whether or not the ID exists: 'request' answers
+// at once and sends the email afterwards, and 'password' / 'email-code' never answer faster than
+// ANSWER_FLOOR_MS. Wrong tries are also counted here (migration 20261207000000), over 15 minutes:
+// passwords, 10 for one ID or 40 from one network address; email codes, 10 for one ID from one
+// network address or 40 from that address. A code is never refused for the ID alone, so nobody
+// else's wrong tries can stop a person signing in with their emailed code.
+//
 // For 'send' and 'verify' the caller has just signed in with their password (their JWT). The code is
 // sent by SMTP from the KYC mailbox (_shared/smtp.ts: SMTP_HOST, SMTP_KYC_USERNAME, SMTP_KYC_PASSWORD,
 // MAIL_FROM_KYC) and stored only as an HMAC; it lasts 10 minutes and allows 5 tries. Enforcement is in
 // the database (migration 20261028010000_v2_login_code.sql): until verify succeeds, every v2 API
 // request and file in v2-research is refused for this session.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import { sender } from '../_shared/smtp.ts';
 
 // Client onboarding and account mail goes from the KYC mailbox (_shared/smtp.ts).
@@ -27,7 +35,7 @@ const FROM = KYC?.from;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -50,6 +58,63 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, SERVICE_KEY, {
 });
 const v2 = admin.schema('v2');
 const transport = KYC?.transport ?? null;
+
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void } | undefined;
+const ANSWER_FLOOR_MS = 900;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+// Runs the work, and answers (or fails) no sooner than the floor.
+async function steady<T>(work: () => Promise<T>, floorMs = ANSWER_FLOOR_MS): Promise<T> {
+  const started = Date.now();
+  try {
+    return await work();
+  } finally {
+    await sleep(Math.max(0, floorMs - (Date.now() - started)));
+  }
+}
+
+async function sha256(text: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// The caller's network address as the platform reports it: Cloudflare's header when present, else
+// the last hop added to x-forwarded-for (earlier entries can be typed in by the caller). '' when
+// neither is there; then nothing is counted against an address.
+function callerAddress(req: Request) {
+  const direct = (req.headers.get('cf-connecting-ip') ?? '').trim();
+  if (direct) return direct;
+  const hops = (req.headers.get('x-forwarded-for') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return hops[hops.length - 1] ?? '';
+}
+// What tries are counted against, stored only as hashes. The first key is allowed 10 tries and the
+// second 40 (v2.login_attempt_begin). Passwords: the ID as typed, then the address. Email codes:
+// the ID from this address, then the address; never the ID alone.
+async function attemptKeys(req: Request, body: Record<string, unknown>, kind: 'password' | 'code') {
+  const identifier = String(body.identifier ?? '').trim().toLowerCase().slice(0, 200);
+  const ip = callerAddress(req);
+  const keys =
+    kind === 'password'
+      ? ['pw:id:' + identifier, ip ? 'pw:ip:' + ip : null]
+      : [ip ? 'code:id:' + identifier + '|ip:' + ip : null, ip ? 'code:ip:' + ip : null];
+  return Promise.all(keys.map((k) => (k ? sha256(k) : null)));
+}
+// Counts this try before it is made, in one step with the check, so a burst of tries at the same
+// moment cannot all slip under the limit. Returns what to hand back if the try succeeds.
+// A counter that cannot be reached must not stop people signing in: it is logged and let through.
+async function beginAttempt(keys: (string | null)[], refused: string) {
+  const { data, error } = await v2.rpc('login_attempt_begin', { p_keys: keys });
+  if (error) {
+    console.error('login throttle', error.message);
+    return null;
+  }
+  if (data === null) throw new HttpError(429, refused);
+  return data as number[];
+}
+// A try that succeeded is not a wrong try: its count is taken back.
+async function attemptSucceeded(ids: number[] | null) {
+  if (!ids?.length) return;
+  const { error } = await v2.rpc('login_attempt_ok', { p_ids: ids });
+  if (error) console.error('login throttle', error.message);
+}
 
 // The JWT was already checked by auth.getUser; this only reads its session_id claim.
 function sessionId(token: string) {
@@ -143,6 +208,16 @@ async function request(body: Record<string, unknown>) {
   if (!identifier || identifier.length > 200)
     throw new HttpError(400, 'Enter your client ID, staff ID or email address.');
   if (!transport) throw new HttpError(503, 'Email is not set up on the server, so no code can be sent.');
+  // The look-up and the email happen after the answer has gone, so the answer takes the same time
+  // for an ID that exists and one that does not. A failure is logged; the person sees no code
+  // arrive and asks again.
+  const work = requestSend(identifier).catch((err) => console.error('email sign-in code', err));
+  if (typeof EdgeRuntime !== 'undefined') EdgeRuntime.waitUntil(work);
+  else await work;
+  return { requested: true };
+}
+
+async function requestSend(identifier: string) {
   const answer = { requested: true };
   const { data: email } = await v2.rpc('resolve_login', { identifier });
   if (!email) return answer;
@@ -216,8 +291,13 @@ async function password(req: Request, body: Record<string, unknown>) {
   const secret = typeof body.password === 'string' ? body.password : '';
   if (!secret || secret.length > 200) throw new HttpError(400, 'Enter your password.');
   const email = await accountEmail(body);
+  const attempt = await beginAttempt(
+    await attemptKeys(req, body, 'password'),
+    'Too many wrong tries. Wait 15 minutes, or sign in with an email code instead.',
+  );
   const session = await authSession(req, '/token?grant_type=password', { email, password: secret });
   if (!session) throw new HttpError(401, 'Incorrect ID/email or password. Please try again.');
+  await attemptSucceeded(attempt);
   return { session };
 }
 
@@ -226,20 +306,42 @@ async function emailCode(req: Request, body: Record<string, unknown>) {
   const token = String(body.code ?? '').replace(/\s+/g, '');
   if (!/^\d{6,10}$/.test(token)) throw new HttpError(400, 'Enter the code from the email.');
   const email = await accountEmail(body);
+  // Counted apart from wrong passwords, and never against the ID alone.
+  const attempt = await beginAttempt(
+    await attemptKeys(req, body, 'code'),
+    'Too many wrong codes from this network. Wait 15 minutes and try again.',
+  );
   const session = await authSession(req, '/verify', { type: 'email', email, token });
   if (!session)
     throw new HttpError(401, 'That code is not right or has expired. Check the latest email, or send a new code.');
+  await attemptSucceeded(attempt);
   return { session };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
   try {
     const body = await req.json().catch(() => ({}));
-    if (body.action === 'request') return reply(200, await request(body));
-    if (body.action === 'password') return reply(200, await password(req, body));
-    if (body.action === 'email-code') return reply(200, await emailCode(req, body));
+    if (body.action === 'request') return reply(200, await steady(() => request(body), 300));
+    if (body.action === 'password')
+      return await steady(async () => {
+        try {
+          return reply(200, await password(req, body));
+        } catch (error) {
+          if (error instanceof HttpError) return reply(error.status, { error: error.message });
+          throw error;
+        }
+      });
+    if (body.action === 'email-code')
+      return await steady(async () => {
+        try {
+          return reply(200, await emailCode(req, body));
+        } catch (error) {
+          if (error instanceof HttpError) return reply(error.status, { error: error.message });
+          throw error;
+        }
+      });
     const who = await caller(req);
     if (body.action === 'send') return reply(200, await send(who));
     if (body.action === 'verify') return reply(200, await verify(who, body));
@@ -249,4 +351,4 @@ Deno.serve(async (req) => {
     console.error(error);
     return reply(500, { error: 'Sign-in code service error.' });
   }
-});
+}));

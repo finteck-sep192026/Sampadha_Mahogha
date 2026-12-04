@@ -1,7 +1,7 @@
-// The client's one link: opening it signs them in and lands on the consent page, with no password.
-// The link is our own token, so it can last days, while the sign-in link behind it is made fresh on
-// each click (client-link function). It goes straight to the client by SMTP and is never stored or
-// logged, so staff cannot open a client's account with it.
+// The client's one link: opening it takes them to the sign-in page with their ID filled in, where
+// they ask for an email code; once signed in they land on the consent page. The link alone no
+// longer signs anyone in, so a forwarded email is not enough (client-link function). It goes
+// straight to the client by SMTP and is never stored or logged.
 import { Buffer } from 'node:buffer';
 import { DISCLOSURE_HTML, DISCLOSURE_TEXT } from './disclosure.ts';
 
@@ -68,7 +68,7 @@ export async function sendClientLink(deps: Deps, client: Client, senderId: strin
 
   const subject = 'Please review and approve your Sampadha details';
   const intro =
-    'Your account on the Sampadha research portal is ready. Sampadha is a SEBI-registered Research Analyst. Open the link below to review your onboarding details and give your consent, including broker auto-email if it is set up for you. No password is needed.';
+    'Your account on the Sampadha research portal is ready. Sampadha is a SEBI-registered Research Analyst. Open the link below to review your onboarding details and give your consent, including broker auto-email if it is set up for you. No password is needed: the page emails you a one-time code to sign in.';
   const esc = (s: string) =>
     s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   const ref = 'MAIL-' + crypto.randomUUID().slice(0, 8).toUpperCase();
@@ -79,8 +79,8 @@ export async function sendClientLink(deps: Deps, client: Client, senderId: strin
       from,
       to: { name: client.full_name, address: client.email },
       subject,
-      text: `Hello ${client.full_name},\n\n${intro}\n\nYour login ID: ${client.login_id}\n\n${link}\n\nThe link works for ${LINK_DAYS} days and is for you alone, so please do not forward it. After that, sign in at ${portalUrl} with an email code.\n\n${DISCLOSURE_TEXT}`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55;color:#13233a"><p>Hello ${esc(client.full_name)},</p><p>${esc(intro)}</p><p>Your login ID: <b>${esc(client.login_id)}</b></p><p><a href="${esc(link)}" style="display:inline-block;padding:10px 18px;background:#0b1f3a;color:#ffffff;border-radius:6px;text-decoration:none">Review and consent</a></p><p>The link works for ${LINK_DAYS} days and is for you alone, so please do not forward it. After that, sign in at ${esc(portalUrl)} with an email code.</p>${DISCLOSURE_HTML}</div>`,
+      text: `Hello ${client.full_name},\n\n${intro}\n\nYour login ID: ${client.login_id}\n\n${link}\n\nThe link works for ${LINK_DAYS} days. After that, sign in at ${portalUrl} with your login ID and an email code.\n\n${DISCLOSURE_TEXT}`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.55;color:#13233a"><p>Hello ${esc(client.full_name)},</p><p>${esc(intro)}</p><p>Your login ID: <b>${esc(client.login_id)}</b></p><p><a href="${esc(link)}" style="display:inline-block;padding:10px 18px;background:#0b1f3a;color:#ffffff;border-radius:6px;text-decoration:none">Review and consent</a></p><p>The link works for ${LINK_DAYS} days. After that, sign in at ${esc(portalUrl)} with your login ID and an email code.</p>${DISCLOSURE_HTML}</div>`,
       headers: { 'X-Sampadha-Ref': ref },
       attachments: file?.data
         ? [

@@ -19,6 +19,7 @@
 //     (Sampadha-v2/relay/v1, which only forwards to the documented Strategy and Portfolio URLs);
 //     optional PDC_RELAY_URL overrides its address
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import { writeAudit } from '../_shared/audit.ts';
 
 const AUTH_URL =
@@ -65,7 +66,7 @@ const PDC_PUBLIC_KEY =
   'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAojQVs6yFZR/Gs46x6wqc8m1aeaSX3hXHvRDGKeEsJ7/Umb5GmPkUdlximFEPTyhCYSfR4WwtO4B3VaUStX35JbUoeRwFFuz+z4ZR1Dr1CyKrnLthhcyG7WFxZ1nITXVI32ZTBZFskpcQ/JGO0y/d9KbuVoLRU2r6IIoK3sfh4FhOkpmnyZA+jbuAU0ayUsjjHvbBcGja0Q3MOLlasxavlmPWLrUkVV7Gp79p4edONXw81yG6b+WeJhjUqs8M3hxmFJpPA4GfOYze8q0kA++ieEZIe30L4Te8GwkDYcNk1SBDScVHEcr+pwGoJB4DoCBODvSSzKn4G42z7ZKdmi1ppQIDAQAB';
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -597,7 +598,7 @@ async function check(body: Record<string, unknown>) {
   };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
   try {
@@ -611,4 +612,4 @@ Deno.serve(async (req) => {
     console.error(error);
     return reply(500, { error: 'PaRRVA service error.' });
   }
-});
+}));

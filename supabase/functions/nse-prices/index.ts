@@ -1,6 +1,6 @@
 // NSE closing prices for the Cash Segment stock tables (migration 20261203020000).
 //
-//   POST { action: 'cron' }     → header x-cron-secret (the mailer's MAILER_CRON_SECRET), no user
+//   POST { action: 'cron' }     → header x-cron-secret (NSE_PRICES_CRON_SECRET), no user
 //                                 token: the evening schedule (supabase/golive/5-schedule-nse-prices.sql).
 //   POST { action: 'refresh' }  → a signed-in Research Analyst or Admin (sign-in code done): the
 //                                 table's "Update NSE prices" button, and right after an upload.
@@ -9,9 +9,11 @@
 // of their last day, they read that day's file too (at most four such days a run). Stocks not in
 // NSE's file are recorded as not found, so a wrong symbol shows in the table and is not looked
 // for again. Every run is recorded in v2.nse_price_runs, with its error if it failed.
-// Secrets: MAILER_CRON_SECRET (shared with the mailer), and the usual SUPABASE_URL and
+// Secrets: NSE_PRICES_CRON_SECRET (the mailer's MAILER_CRON_SECRET is accepted too until
+// NSE_PRICES_OWN_SECRET_ONLY is "true"), and the usual SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 import {
   latestCandidates,
   NSE_USER_AGENT,
@@ -21,11 +23,16 @@ import {
   type NseDay,
 } from '../_shared/nse.ts';
 
-const CRON_SECRET = Deno.env.get('MAILER_CRON_SECRET');
+// Its own secret, NSE_PRICES_CRON_SECRET. Until NSE_PRICES_OWN_SECRET_ONLY is set to "true" the
+// mailer's secret is accepted too, so the schedule keeps working while the secret is changed over.
+const CRON_SECRETS = [
+  Deno.env.get('NSE_PRICES_CRON_SECRET'),
+  Deno.env.get('NSE_PRICES_OWN_SECRET_ONLY') === 'true' ? '' : Deno.env.get('MAILER_CRON_SECRET'),
+].filter((s): s is string => Boolean(s));
 const PAST_DAYS_PER_RUN = 4;
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -197,14 +204,15 @@ async function refresh(source: 'schedule' | 'manual') {
   };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
   try {
     const body = await req.json().catch(() => ({}));
     if (body.action === 'cron') {
       const given = req.headers.get('x-cron-secret');
-      if (!CRON_SECRET || !given || !sameSecret(given, CRON_SECRET)) return reply(401, { error: 'Not allowed.' });
+      if (!given || !CRON_SECRETS.some((secret) => sameSecret(given, secret)))
+        return reply(401, { error: 'Not allowed.' });
       return reply(200, await refresh('schedule'));
     }
     if (body.action === 'refresh') {
@@ -217,4 +225,4 @@ Deno.serve(async (req) => {
     console.error(error);
     return reply(500, { error: 'NSE price service error.' });
   }
-});
+}));

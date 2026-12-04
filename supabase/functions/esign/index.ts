@@ -12,6 +12,7 @@
 //   FINANALYZ_API_KEY   (required)
 //   ESIGN_RETURN_ORIGINS  comma-separated origins allowed as returnUrl (optional)
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { withCors } from '../_shared/http.ts';
 
 const TRACK_LOCATION = (Deno.env.get('ESIGN_TRACK_LOCATION') ?? 'true').trim().toLowerCase() !== 'false';
 import { pdfPages, signBoxFor, stampVerifyLine } from '../_shared/pdf-pages.ts';
@@ -42,7 +43,7 @@ const RETURN_ORIGINS = (Deno.env.get('ESIGN_RETURN_ORIGINS') ?? 'https://racrm.f
   .filter((o) => o.startsWith('https://'));
 
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
@@ -419,7 +420,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
   return { status: 'Requested' };
 }
 
-Deno.serve(async (req) => {
+Deno.serve(withCors(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply(405, { error: 'Use POST.' });
   try {
@@ -433,4 +434,4 @@ Deno.serve(async (req) => {
     console.error(error);
     return reply(500, { error: 'eSign service error.' });
   }
-});
+}));
