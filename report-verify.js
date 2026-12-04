@@ -1,58 +1,77 @@
-// Verify signature, inside the portal: for clients (Reports), the Research Analyst and Admin, next
-// to Download PDF on every signed report. It runs the same two checks as the public verify.html
-// (verify-core.js) on the stored signed PDF: Sampadha's record of the file, and the Aadhaar eSign
-// signature inside it up to CCA India.
-function reportVerifyButton(report) {
-  return report && report.esignStatus === 'Signed' && report.signedPdfPath
-    ? ' <button type="button" class="btn secondary" data-verify-report="' +
-        esc(report.id) +
-        '">Verify signature</button>'
-    : '';
+// Verify a report, inside the portal, for every role (client, Research Analyst, Sales, Admin).
+// Anyone signed in can choose a report PDF they hold, downloaded today or months ago, and see
+// whether it is genuine: Sampadha's record of the file and the Aadhaar eSign signature inside
+// it, up to CCA India (verify-core.js, the same checks as the public verify.html). The file is
+// checked in the browser and never uploaded.
+const REPORT_VERIFY_MAX_BYTES = 25 * 1024 * 1024;
+
+function reportVerifyPage() {
+  const intro =
+    state.role === 'client'
+      ? 'Choose a report PDF you received from Sampadha, whenever you downloaded it. You will see whether it is genuine and unchanged, who signed it and when.'
+      : 'Choose any Sampadha report PDF, for example one a client or auditor sends back months later. You will see whether it is genuine and unchanged, who signed it and when.';
+  return `<article class="card panel vf-page"><div class="panel-head"><div><p class="overline">Report check</p><h3>Verify a report</h3><p>${intro}</p></div></div>
+<label class="vf-drop" id="pvDrop"><input type="file" id="pvFile" accept=".pdf,application/pdf"><strong>Choose the report PDF</strong><small>or drop it here · the file stays on this device</small></label>
+<div id="pvResult" role="status" aria-live="polite"></div>
+<p class="muted vf-public">Without signing in, anyone can do the same at <a href="verify.html" target="_blank" rel="noopener">racrm.fintecindia.com/verify.html</a>, the address printed at the bottom of every signed report.</p></article>`;
 }
-function reportVerifyDialog() {
-  let dialog = document.querySelector('dialog.vf-dialog');
-  if (!dialog) {
-    document.body.insertAdjacentHTML(
-      'beforeend',
-      '<dialog class="vf-dialog" aria-labelledby="vfDialogTitle"><div class="vf-dialog-head"><h2 id="vfDialogTitle">Signature check</h2><button type="button" class="btn secondary" data-verify-close>Close</button></div><div class="vf-dialog-body"></div></dialog>',
-    );
-    dialog = document.querySelector('dialog.vf-dialog');
+
+async function reportVerifyFile(file) {
+  const out = document.querySelector('#pvResult');
+  if (!file || !out) return;
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    out.innerHTML =
+      '<div class="vf-verdict vf-bad"><h2>Choose a PDF file</h2><p>Reports are PDF files.</p></div>';
+    return;
   }
-  return dialog;
-}
-async function reportVerifyOpen(id) {
-  const pool = [
-    ...(typeof researchReports !== 'undefined' ? researchReports : []),
-    ...(state.ws?.reports || []),
-  ];
-  const report = pool.find((r) => r.id === id);
-  if (!report?.signedPdfPath) return toast('This report has no signed PDF yet.');
-  const dialog = reportVerifyDialog(),
-    body = dialog.querySelector('.vf-dialog-body');
-  dialog.querySelector('h2').textContent = 'Signature check · ' + report.ref;
-  body.innerHTML = '<p class="muted">Checking the signed PDF of ' + esc(report.ref) + '…</p>';
-  if (!dialog.open) dialog.showModal();
+  if (file.size > REPORT_VERIFY_MAX_BYTES) {
+    out.innerHTML =
+      '<div class="vf-verdict vf-bad"><h2>File too large</h2><p>Reports are smaller than 25 MB.</p></div>';
+    return;
+  }
+  out.innerHTML = '<p class="muted">Checking ' + esc(file.name) + '…</p>';
   try {
-    const blob = await Api.downloadFile(report.signedPdfPath);
-    const result = await SampadhaVerify.verifyBytes(new Uint8Array(await blob.arrayBuffer()));
-    const link = 'verify.html?r=' + encodeURIComponent(report.ref);
-    body.innerHTML =
-      SampadhaVerify.render(result, report.ref) +
-      '<p class="muted">Anyone holding this PDF can run the same check, without signing in, at <a href="' +
-      link +
-      '" target="_blank" rel="noopener">racrm.fintecindia.com/' +
-      esc(link) +
-      '</a>.</p>';
+    const result = await SampadhaVerify.verifyBytes(new Uint8Array(await file.arrayBuffer()));
+    if (document.querySelector('#pvResult') === out) out.innerHTML = SampadhaVerify.render(result);
   } catch (error) {
-    body.innerHTML =
+    out.innerHTML =
       '<div class="vf-verdict vf-bad"><h2>Could not check</h2><p>' +
       esc(error.message) +
       '</p></div>';
   }
 }
 
-document.addEventListener('click', (event) => {
-  const open = event.target.closest('[data-verify-report]');
-  if (open) return reportVerifyOpen(open.dataset.verifyReport);
-  if (event.target.closest('[data-verify-close]')) event.target.closest('dialog')?.close();
-});
+if (typeof pages === 'object') {
+  pages.verifyReport = reportVerifyPage;
+  titles.verifyReport = 'Verify a report';
+  NAV_GROUP_OF.verifyReport = 'Research';
+  if (typeof NAV_ICONS === 'object') NAV_ICONS.verifyReport = 'fileCheck';
+  const entry = ['verifyReport', '✓', 'Verify a report'];
+  // Clients: right after Reports. Everyone else: at the end of their menu (before Help).
+  const afterReports = nav.client.findIndex((x) => x[0] === 'receivedReports');
+  nav.client.splice(afterReports >= 0 ? afterReports + 1 : nav.client.length, 0, entry);
+  for (const role of ['ra', 'sales', 'admin']) nav[role].push(entry);
+
+  const content = document.querySelector('#content');
+  content.addEventListener('change', (event) => {
+    if (event.target.id === 'pvFile') reportVerifyFile(event.target.files[0]);
+  });
+  ['dragenter', 'dragover'].forEach((type) =>
+    content.addEventListener(type, (event) => {
+      const drop = event.target.closest?.('#pvDrop');
+      if (!drop) return;
+      event.preventDefault();
+      drop.classList.add('over');
+    }),
+  );
+  ['dragleave', 'drop'].forEach((type) =>
+    content.addEventListener(type, (event) =>
+      event.target.closest?.('#pvDrop')?.classList.remove('over'),
+    ),
+  );
+  content.addEventListener('drop', (event) => {
+    if (!event.target.closest?.('#pvDrop')) return;
+    event.preventDefault();
+    reportVerifyFile(event.dataTransfer.files[0]);
+  });
+}
