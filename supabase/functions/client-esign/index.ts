@@ -13,7 +13,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const TRACK_LOCATION = (Deno.env.get('ESIGN_TRACK_LOCATION') ?? 'true').trim().toLowerCase() !== 'false';
-import { pdfPages, signBoxFor } from '../_shared/pdf-pages.ts';
+import { pdfPages, signBoxFor, stampVerifyLine } from '../_shared/pdf-pages.ts';
+import { signerFromPdf } from '../_shared/esign-cert.ts';
+const PORTAL_URL = Deno.env.get('PORTAL_URL')?.trim() || 'https://racrm.fintecindia.com';
 import { signPositions } from '../_shared/sign-spot.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 
@@ -119,7 +121,7 @@ async function caller(req: Request) {
     throw new HttpError(401, 'Enter the sign-in code we emailed you, then try again.');
   const { data: profile } = await v2
     .from('profiles')
-    .select('id, login_id, role, full_name, email, is_active')
+    .select('id, login_id, role, full_name, esign_name, email, is_active')
     .eq('id', data.user.id)
     .maybeSingle();
   if (!profile?.is_active) throw new HttpError(403, 'This account is not active.');
@@ -173,14 +175,37 @@ async function start(profile: Profile, body: Record<string, unknown>) {
   try {
     const pages = await pdfPages(pdf);
     const which = doc.sign_pages === 'All' ? 'all' : 'last';
+    // The name as on Aadhaar is known after the signer's first eSign (read from its certificate).
+    const titled = doc.title + ' (' + doc.doc_ref + ')';
     signBox = await signBoxFor(
       profile.full_name,
-      [doc.title + ' (' + doc.doc_ref + ')', doc.doc_ref],
+      [
+        ...(profile.esign_name ? ['Aadhaar: ' + profile.esign_name.trim() + '; ' + titled] : []),
+        titled,
+        doc.doc_ref,
+      ],
       which === 'all' ? pages : pages.slice(-1),
     );
     positions = signPositions(pages, which, signBox.width);
   } catch (error) {
     throw new HttpError(400, (error as Error).message);
+  }
+  // The copy that is signed carries a line on every page: the document number and where to verify
+  // it. It is kept next to the original as …-to-sign.pdf; if the line cannot be added, the
+  // document is signed as uploaded.
+  let toSign = pdf,
+    signPath = doc.original_path;
+  try {
+    const stamped = await stampVerifyLine(pdf, doc.doc_ref, PORTAL_URL, 'Sampadha document');
+    const stampedPath = doc.original_path.replace(/\.pdf$/, '-to-sign.pdf');
+    const { error: stampError } = await admin.storage
+      .from(BUCKET)
+      .upload(stampedPath, stamped, { contentType: 'application/pdf', upsert: true });
+    if (stampError) throw stampError;
+    toSign = stamped;
+    signPath = stampedPath;
+  } catch (error) {
+    console.error('client-esign: verify line not added, signing the document as uploaded', error);
   }
 
   const session = await gateway('/initiate', {
@@ -213,7 +238,7 @@ async function start(profile: Profile, body: Record<string, unknown>) {
   // The gateway fetches the PDF itself; give it a short-lived link to the private file.
   const { data: link, error: linkError } = await admin.storage
     .from(BUCKET)
-    .createSignedUrl(doc.original_path, 15 * 60);
+    .createSignedUrl(signPath, 15 * 60);
   if (linkError || !link) throw new HttpError(500, 'Could not share the PDF for signing.');
   const uploaded = await gateway('/upload-pdf', {
     method: 'POST',
@@ -222,7 +247,7 @@ async function start(profile: Profile, body: Record<string, unknown>) {
   });
   if (uploaded?.uploaded !== true) throw new HttpError(502, 'eSign: the PDF was not accepted.');
 
-  const hash = await sha256(pdf);
+  const hash = await sha256(toSign);
   const { error: updateError } = await v2
     .from('client_documents')
     .update({
@@ -277,6 +302,11 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
     const provider = providerRecord(state, download);
     const signedAt = new Date().toISOString();
     const signedHash = await sha256(signed);
+    // The signer as on Aadhaar, from the certificate in the signed PDF: kept as evidence, and shown
+    // in the signature box of this person's next eSign.
+    const signer = signerFromPdf(signed);
+    if (signer?.commonName)
+      await v2.from('profiles').update({ esign_name: signer.commonName }).eq('id', doc.client_id);
     await v2
       .from('client_documents')
       .update({
@@ -284,7 +314,8 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
         signed_at: signedAt,
         signed_path: path,
         signed_sha256: signedHash,
-        signer_name: client?.full_name ?? null,
+        signer_name: signer?.commonName || client?.full_name || null,
+        signer_certificate: signer,
         provider_status: providerStatus,
         ...provider,
       })
@@ -294,6 +325,9 @@ async function verify(profile: Profile, body: Record<string, unknown>) {
       signed_pdf_sha256: signedHash,
       nsdl_transaction: provider.nsdl_transaction,
       provider_file_name: provider.provider_file_name,
+      signer: signer
+        ? { name: signer.commonName, state: signer.state, postal_code: signer.postalCode, issuer: signer.issuer, serial: signer.serial }
+        : null,
     });
     return { status: 'Signed', signedAt };
   }

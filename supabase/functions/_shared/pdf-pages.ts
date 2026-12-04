@@ -41,11 +41,16 @@ export async function pdfPages(pdf: Uint8Array): Promise<PageBox[]> {
 // The copy that is signed: the report with one small line at the bottom left of every page,
 // "Sampadha research report CASH-27238 | Verify: racrm.fintecindia.com/verify.html?r=CASH-27238",
 // so every reader knows where to check it. The line is signed with the rest of the page.
-export async function stampVerifyLine(pdf: Uint8Array, reportRef: string, site: string): Promise<Uint8Array> {
+export async function stampVerifyLine(
+  pdf: Uint8Array,
+  reportRef: string,
+  site: string,
+  label = 'Sampadha research report',
+): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdf, { updateMetadata: false });
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const host = site.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const text = `Sampadha research report ${reportRef} | Verify: ${host}/verify.html?r=${encodeURIComponent(reportRef)}`;
+  const text = `${label} ${reportRef} | Verify: ${host}/verify.html?r=${encodeURIComponent(reportRef)}`;
   for (const page of doc.getPages()) {
     const box = page.getCropBox();
     const spot = stampSpot({ ...box, rotation: page.getRotation().angle });
