@@ -281,6 +281,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
     if (uploadError) throw new HttpError(500, uploadError.message);
     // FinAnalyz's full replies, the signed file's name and NSDL's transaction number (evidence).
     const provider = providerRecord(state, download);
+    const signedHash = await sha256(signed);
     const signedAt = new Date().toISOString();
     // The signer as on Aadhaar (certificate name, state, PIN), kept as evidence and shown in the
     // Reason line of this person's next signature boxes.
@@ -295,6 +296,8 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
         signed_at: signedAt,
         signer_name: signerName,
         signer_certificate: signer,
+        // Looked up by the public Verify page (migration 20261204020000).
+        signed_sha256: signedHash,
         provider_status: providerStatus,
         ...provider,
       })
@@ -310,7 +313,7 @@ async function verify(profile: Awaited<ReturnType<typeof caller>>, body: Record<
       .eq('id', report.id);
     await audit(profile, 'report.esigned', report.report_ref, {
       client_id: request.document_id,
-      signed_pdf_sha256: await sha256(signed),
+      signed_pdf_sha256: signedHash,
       nsdl_transaction: provider.nsdl_transaction,
       provider_file_name: provider.provider_file_name,
       signer: signer
