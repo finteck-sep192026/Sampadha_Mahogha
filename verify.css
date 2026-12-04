@@ -1,0 +1,120 @@
+/* The verification result (verify-core.js), on verify.html and in the portal's Verify dialog. */
+.vf-verdict,
+.vf-part {
+  border: 1px solid var(--line, #d9dee6);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin: 0 0 14px;
+}
+.vf-verdict h2,
+.vf-part h3 {
+  margin: 0 0 6px;
+}
+.vf-verdict h2 {
+  font-size: 21px;
+}
+.vf-part h3 {
+  font-size: 16px;
+}
+.vf-verdict p,
+.vf-part p {
+  margin: 0 0 6px;
+}
+.vf-good {
+  border-color: var(--green, #137a55);
+}
+.vf-good > h2,
+.vf-good > h3 {
+  color: var(--green, #137a55);
+}
+.vf-bad {
+  border-color: var(--red, #c0343f);
+}
+.vf-bad > h2,
+.vf-bad > h3 {
+  color: var(--red, #c0343f);
+}
+.vf-warn {
+  border-color: #b7791f;
+}
+.vf-warn > h2,
+.vf-warn > h3 {
+  color: #b7791f;
+}
+.vf-verdict.vf-good {
+  background: color-mix(in srgb, var(--green, #137a55) 8%, transparent);
+}
+.vf-verdict.vf-bad {
+  background: color-mix(in srgb, var(--red, #c0343f) 8%, transparent);
+}
+.vf-verdict.vf-warn {
+  background: color-mix(in srgb, #b7791f 9%, transparent);
+}
+.vf-part dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 16px;
+  margin: 10px 0 0;
+  font-size: 14.5px;
+}
+.vf-part dt {
+  color: var(--muted, #52647a);
+}
+.vf-part dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.vf-yes {
+  color: var(--green, #137a55);
+  font-weight: 600;
+}
+.vf-no {
+  color: var(--red, #c0343f);
+  font-weight: 600;
+}
+.vf-unknown {
+  color: var(--muted, #52647a);
+}
+.vf-note {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #b7791f 12%, transparent);
+}
+.vf-fingerprint {
+  font-size: 13px;
+  color: var(--muted, #52647a);
+  overflow-wrap: anywhere;
+}
+/* The portal's Verify signature dialog. */
+dialog.vf-dialog {
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  border: 1px solid var(--line, #d9dee6);
+  border-radius: 14px;
+  padding: 22px;
+  background: var(--surface, #fff);
+  color: var(--ink, #13233a);
+}
+dialog.vf-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.vf-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.vf-dialog-head h2 {
+  margin: 0;
+  font-size: 19px;
+}
+@media (max-width: 640px) {
+  .vf-part dl {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .vf-part dd {
+    margin-bottom: 8px;
+  }
+}
