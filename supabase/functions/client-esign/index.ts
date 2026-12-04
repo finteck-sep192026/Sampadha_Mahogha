@@ -13,7 +13,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const TRACK_LOCATION = (Deno.env.get('ESIGN_TRACK_LOCATION') ?? 'true').trim().toLowerCase() !== 'false';
-import { pdfPages } from '../_shared/pdf-pages.ts';
+import { pdfPages, signBoxFor } from '../_shared/pdf-pages.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 
@@ -167,9 +167,18 @@ async function start(profile: Profile, body: Record<string, unknown>) {
     throw new HttpError(400, 'The document is not a PDF.');
   // Signature fully inside the bottom right of every page, or of the last page only, whatever
   // each page's size (_shared/sign-spot.ts).
-  let positions;
+  // The box is as wide as its longest line: the reason is the title and reference if that fits
+  // every signed page, else the reference alone.
+  let positions, signBox;
   try {
-    positions = signPositions(await pdfPages(pdf), doc.sign_pages === 'All' ? 'all' : 'last');
+    const pages = await pdfPages(pdf);
+    const which = doc.sign_pages === 'All' ? 'all' : 'last';
+    signBox = await signBoxFor(
+      profile.full_name,
+      [doc.title + ' (' + doc.doc_ref + ')', doc.doc_ref],
+      which === 'all' ? pages : pages.slice(-1),
+    );
+    positions = signPositions(pages, which, signBox.width);
   } catch (error) {
     throw new HttpError(400, (error as Error).message);
   }
@@ -182,7 +191,7 @@ async function start(profile: Profile, body: Record<string, unknown>) {
       callback_url: returnUrl,
       config: {
         auth_mode: '1',
-        reason: doc.title + ' (' + doc.doc_ref + ')',
+        reason: signBox.reason,
         accept_selfie: false,
         allow_selfie_upload: false,
         accept_virtual_sign: false,

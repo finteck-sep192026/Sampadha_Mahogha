@@ -14,7 +14,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const TRACK_LOCATION = (Deno.env.get('ESIGN_TRACK_LOCATION') ?? 'true').trim().toLowerCase() !== 'false';
-import { pdfPages, stampVerifyLine } from '../_shared/pdf-pages.ts';
+import { pdfPages, signBoxFor, stampVerifyLine } from '../_shared/pdf-pages.ts';
 import { signerFromPdf } from '../_shared/esign-cert.ts';
 import { providerRecord, sanitiseReply } from '../_shared/esign-record.ts';
 import { signPositions } from '../_shared/sign-spot.ts';
@@ -180,9 +180,17 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
     throw new HttpError(400, 'The uploaded preview is not a PDF.');
   // The signature goes fully inside the bottom right of the last page, whatever its size
   // (_shared/sign-spot.ts).
-  let positions;
+  // The box is as wide as its longest line, so the reason is chosen first: the most complete one
+  // whose box fits the last page (with the Aadhaar name, then without it, then the report number).
+  let positions, signBox;
   try {
-    positions = signPositions(await pdfPages(pdf), 'last');
+    const pages = await pdfPages(pdf);
+    signBox = await signBoxFor(
+      profile.full_name,
+      [signReason(profile.esign_name, report.report_ref), signReason(null, report.report_ref), report.report_ref],
+      pages.slice(-1),
+    );
+    positions = signPositions(pages, 'last', signBox.width);
   } catch (error) {
     throw new HttpError(400, (error as Error).message);
   }
@@ -214,7 +222,7 @@ async function start(profile: Awaited<ReturnType<typeof caller>>, body: Record<s
         // The box reads: Digitally signed by <portal account name> / Date / Reason: <this>.
         // The reason carries the name as on Aadhaar (learned from the signer's certificate after
         // their first signing), the SEBI registration and our own report number.
-        reason: signReason(profile.esign_name, report.report_ref),
+        reason: signBox.reason,
         accept_selfie: false,
         allow_selfie_upload: false,
         accept_virtual_sign: false,

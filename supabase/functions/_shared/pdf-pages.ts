@@ -2,7 +2,28 @@
 // as Word and most tools save) are counted correctly; a text search for "/Type /Page" found one
 // page in a 5-page uploaded report and put the signature on page 1.
 import { degrees, PDFDocument, rgb, StandardFonts } from 'npm:pdf-lib@1.17.1';
-import { type PageBox, stampSpot } from './sign-spot.ts';
+import { type PageBox, SIGN_FONT_SIZE, signBoxWidth, SIGN_MARGIN, stampSpot } from './sign-spot.ts';
+
+// The signature box FinAnalyz will draw for this name and reason: its width, and the first reason
+// (most complete first) whose box fits inside every page that gets one. Its date line is always
+// the same length ("Date: 2026.12.04 15:50:22 IST").
+export async function signBoxFor(
+  name: string,
+  reasons: string[],
+  pages: PageBox[],
+): Promise<{ reason: string; width: number }> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const w = (s: string) => font.widthOfTextAtSize(s, SIGN_FONT_SIZE);
+  const narrowest = Math.min(...pages.map((p) => (p.rotation % 180 ? p.height : p.width)));
+  let last = { reason: reasons[reasons.length - 1], width: 0 };
+  for (const reason of reasons) {
+    const width = signBoxWidth([w('Digitally signed by ' + name), w('Date: 2026.12.04 15:50:22 IST'), w('Reason: ' + reason)]);
+    last = { reason, width };
+    if (width <= narrowest - 2 * SIGN_MARGIN) return last;
+  }
+  return last;
+}
 
 export async function pdfPages(pdf: Uint8Array): Promise<PageBox[]> {
   let doc: PDFDocument;
