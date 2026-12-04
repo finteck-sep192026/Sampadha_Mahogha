@@ -1096,3 +1096,14 @@ if (new URLSearchParams(location.search).get('link') === 'expired') {
   $('#loginError').textContent = 'This link has expired. Enter your ID to get an email code.';
   history.replaceState(null, '', location.pathname);
 }
+// The client's emailed link lands here as #signin=<login ID>: the link no longer signs anyone in,
+// so the ID is filled in and the client asks for an email code.
+{
+  const signin = new URLSearchParams(location.hash.slice(1)).get('signin');
+  if (signin && /^[A-Za-z0-9@._-]{1,200}$/.test(signin)) {
+    $('#email').value = signin;
+    $('#loginError').textContent =
+      'To open your page, press Email me a code. We send a one-time code to your email address.';
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
