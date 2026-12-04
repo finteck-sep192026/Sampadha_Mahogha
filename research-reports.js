@@ -1035,13 +1035,24 @@ function researchSectionsTable(r) {
   );
 }
 function researchHistory() {
-  const list = researchReports.filter(
-    (r) => researchCanView(r) && (state.role === 'client' || r.segment !== 'Cash'),
+  // Clients and Report search list every report; the Multi Segment page its Multi reports. The
+  // search bar (report-search.js) narrows the list by segment, month, product and frequency.
+  const everything = state.role === 'client' || state.page === 'reportSearch';
+  const base = researchReports.filter(
+    (r) => researchCanView(r) && (everything || r.segment !== 'Cash'),
   );
+  const list =
+    typeof reportSearchApply === 'function' ? reportSearchApply(base, reportSearchFilters()) : base;
   return (
     '<article class="card panel research-section"><h3>' +
-    (state.role === 'client' ? 'Reports received' : 'Created reports') +
-    '</h3><div class="table-wrap"><table class="table"><thead><tr><th>Report</th><th>Created</th><th>Delivery</th><th>Actions</th></tr></thead><tbody>' +
+    (state.role === 'client'
+      ? 'Reports received'
+      : state.page === 'reportSearch'
+        ? 'All reports'
+        : 'Created reports') +
+    '</h3>' +
+    (typeof reportSearchBar === 'function' ? reportSearchBar(base, everything) : '') +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Report</th><th>Created</th><th>Delivery</th><th>Actions</th></tr></thead><tbody>' +
     list
       .map(
         (r) =>
@@ -1088,7 +1099,9 @@ function researchHistory() {
           '</td></tr>',
       )
       .join('') +
-    (!list.length ? '<tr><td colspan="4">No reports yet.</td></tr>' : '') +
+    (!list.length
+      ? '<tr><td colspan="4">' + (base.length ? 'No reports match this search.' : 'No reports yet.') + '</td></tr>'
+      : '') +
     '</tbody></table></div></article>'
   );
 }
